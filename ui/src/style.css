@@ -151,3 +151,4 @@ pre{font:13px/1.55 Consolas,"Cascadia Mono",Plex,monospace;background:var(--soft
 @media(max-width:860px){.page,.top,.msgs,.composer{padding-inline:16px}.chat aside{display:none;position:absolute;inset-block:0;right:0;background:var(--bg);z-index:9;box-shadow:var(--sh)}.chat aside.show{display:flex}.listbtn{display:inline-flex;align-self:flex-start;margin:4px 12px 0}.c-date{display:none}.fdlg{grid-template-columns:1fr}.cmp{flex-direction:column;align-items:stretch}.conds>div{flex-wrap:wrap}kbd{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.spin{animation-duration:2s!important}}
 body:has(main.p-chat) .toasts{bottom:96px}
+@media(max-width:1000px){.crumbs{flex-basis:calc(100% - 60px)}}

@@ -1,0 +1,78 @@
+name: windows
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis python3-pil
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: gnu-${{ hashFiles('Cargo.lock') }}
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: setup, path: dist/*.exe }
+  core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: core-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --locked -p sadrana-core
+  install:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: dist }
+      - name: התקנה והפעלה
+        shell: pwsh
+        run: |
+          $s = (Get-Item dist/*.exe).FullName
+          $p = Start-Process $s '/S' -Wait -PassThru; if ($p.ExitCode) { throw "install $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Sadrana\Sadrana.exe"
+          Get-ChildItem (Split-Path $exe) | Format-Table Name, Length
+          Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sadrana | Format-List DisplayName, DisplayVersion, DisplayIcon
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\סדרנא.lnk")) { throw 'shortcut' }
+          $p = Start-Process $exe '--selftest' -Wait -PassThru
+          if ($p.ExitCode) { Get-Content "$env:TEMP\sadrana-selftest.txt"; throw 'selftest' }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Start-Process $exe
+      - run: npm install --no-save --prefix e2e playwright-core@1.56
+      - shell: pwsh
+        run: |
+          Copy-Item scripts/windows-e2e.mjs e2e/; node e2e/windows-e2e.mjs shots; $c = $LASTEXITCODE
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\shots\desktop.png")
+          Get-Content "$env:LOCALAPPDATA\Sadrana\sadrana.log" -ErrorAction SilentlyContinue
+          exit $c
+      - name: שדרוג מעל מופע פעיל והסרה
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Sadrana"
+          $p = Start-Process (Get-Item dist/*.exe).FullName '/S' -Wait -PassThru; if ($p.ExitCode) { throw "upgrade $($p.ExitCode)" }
+          if (Get-Process Sadrana -ErrorAction SilentlyContinue) { throw 'still running' }
+          Start-Process "$dir\uninstall.exe" '/S' -Wait
+          for ($i = 0; $i -lt 40 -and (Test-Path "$dir\Sadrana.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$dir\Sadrana.exe") { throw 'exe left' }
+          Start-Sleep 1
+          if (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sadrana) { throw 'uninstall key left' }
+          if ((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Sadrana) { throw 'autostart left' }
+          if (!(Test-Path "$env:LOCALAPPDATA\Sadrana\sadrana.db")) { throw 'user data lost' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }

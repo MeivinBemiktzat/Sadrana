@@ -24,6 +24,7 @@ enum Ev {
     Show,
     Quit,
     Menu(String),
+    Sync,
 }
 
 fn message(text: &str) {
@@ -123,7 +124,6 @@ fn open_window(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut Web
         .with_window_icon(icon.clone())
         .with_taskbar_icon(icon)
         .with_background_color((245, 247, 246, 255))
-        .with_rtl(true)
         .with_visible(false);
     if let (Some(w), Some(h)) = (s["w"].as_u64(), s["h"].as_u64()) {
         b = b.with_inner_size(PhysicalSize::new(w as u32, h as u32));
@@ -239,7 +239,6 @@ pub fn main() {
             let _ = writeln!(f, "{} {i}", fmt_date(now()));
         }
     }));
-    unsafe { SetCurrentProcessExplicitAppUserModelID(wide(AUMID).as_ptr()) };
     let app = match App::open(Options { data: data.clone(), gemini_base: "https://generativelanguage.googleapis.com".into(), folders: None }) {
         Ok(a) => a,
         Err(e) => {
@@ -259,6 +258,8 @@ pub fn main() {
     TrayIconEvent::set_event_handler(Some(move |e| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
             let _ = p2.send_event(Ev::Show);
+        } else if let TrayIconEvent::Enter { .. } = e {
+            let _ = p2.send_event(Ev::Sync);
         }
     }));
 
@@ -285,6 +286,8 @@ pub fn main() {
             }
             Event::UserEvent(Ev::Show) => show = true,
             Event::UserEvent(Ev::Quit) => quit = true,
+            // ייתכן שההשהיה שונתה ממסך ההגדרות
+            Event::UserEvent(Ev::Sync) => pause_item.set_text(if paused(&app) { "חידוש האוטומציות" } else { "השהיית האוטומציות" }),
             Event::UserEvent(Ev::Menu(m)) => match m.as_str() {
                 "open" => show = true,
                 "quit" => quit = true,
