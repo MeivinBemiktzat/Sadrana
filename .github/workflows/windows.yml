@@ -2,6 +2,7 @@ name: windows
 on:
   push:
   workflow_dispatch:
+concurrency: { group: '${{ github.ref }}', cancel-in-progress: true }
 permissions:
   contents: read
 jobs:
@@ -30,7 +31,9 @@ jobs:
             ~/.cargo/registry
             target
           key: core-${{ hashFiles('Cargo.lock') }}
+      # לא ב-AppData: סדרנא חוסמת שם שינויים בקבצים
       - run: cargo test --locked -p sadrana-core
+        env: { SADRANA_TEST_DIR: 'C:\sadtest' }
   install:
     needs: build
     runs-on: windows-latest
