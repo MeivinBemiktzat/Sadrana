@@ -83,7 +83,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
         }
         "home" => {
             let mut v = reports::summary(app)?;
-            v["recent"] = app.db.rows("SELECT id,path,name,ext,kind,size,mtime,first_seen FROM files WHERE kind NOT IN ('other','code','font') ORDER BY max(first_seen,mtime) DESC LIMIT 8", [])?.into();
+            v["recent"] = app.db.rows("SELECT id,path,name,ext,kind,size,mtime,first_seen FROM files WHERE kind NOT IN ('other','code','font') ORDER BY max(mtime,first_seen) DESC LIMIT 8", [])?.into();
             v["project_list"] = projects::list(app)?.into_iter().take(6).collect::<Vec<_>>().into();
             v["runs"] = app.db.rows("SELECT r.id,r.ts,r.status,r.summary,r.owner_id,a.name FROM runs r JOIN automations a ON a.id=r.owner_id WHERE r.kind='automation' ORDER BY r.id DESC LIMIT 6", [])?.into();
             v["plans"] = app.db.rows("SELECT id,title,reason,origin,created FROM plans WHERE status='pending' ORDER BY id DESC LIMIT 6", [])?.into();
@@ -256,10 +256,16 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             Ok(json!({"run": d.run_id, "plan": d.plan}))
         }
         "tools" => Ok(json!(app.db.rows("SELECT * FROM tools ORDER BY updated DESC", [])?)),
-        "tool_save" => Ok(json!({"id": flow::save_tool(app, oid, a)?})),
+        "tool_save" => {
+            let id = flow::save_tool(app, oid, a)?;
+            app.emit("tools", json!({}));
+            Ok(json!({"id": id}))
+        }
         "tool_delete" => {
             app.db.exec("DELETE FROM runs WHERE kind='tool' AND owner_id=?1", [id()?])?;
-            app.db.exec("DELETE FROM tools WHERE id=?1", [id()?]).map(|_| json!({}))
+            app.db.exec("DELETE FROM tools WHERE id=?1", [id()?])?;
+            app.emit("tools", json!({}));
+            Ok(json!({}))
         }
         "tool_run" => {
             let d = flow::run_tool(app, id()?, &a["inputs"], None)?;

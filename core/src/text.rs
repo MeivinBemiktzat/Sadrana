@@ -195,7 +195,7 @@ pub fn synonyms(w: &str) -> Vec<String> {
     out
 }
 
-const STOP: &str = " של את על עם אל מן או גם כי לא יש אין זה זו זאת הוא היא הם הן אני אתה אנחנו כל כדי אם אבל רק עוד מה מי איך איפה שלי שלך שלו שלה שלנו היה היו להיות לפי אחר אחרי לפני בין יותר מאוד כמו אשר the a an of to in on for and or is are was were be by with at from as it this that these those not no we you he she they i my your our its if then else true false null none new return import const let var function class public private static void int string def self end use using none http https www com org ";
+const STOP: &str = " הבא הבאה בנושא לכבוד לשבוע כולל עבור סופי בחירת עדכן img xlsx docx pdf new copy של את על עם אל מן או גם כי לא יש אין זה זו זאת הוא היא הם הן אני אתה אנחנו כל כדי אם אבל רק עוד מה מי איך איפה שלי שלך שלו שלה שלנו היה היו להיות לפי אחר אחרי לפני בין יותר מאוד כמו אשר the a an of to in on for and or is are was were be by with at from as it this that these those not no we you he she they i my your our its if then else true false null none new return import const let var function class public private static void int string def self end use using none http https www com org ";
 
 pub fn is_stop(w: &str) -> bool {
     w.chars().count() < 2 || STOP.contains(&format!(" {w} "))

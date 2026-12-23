@@ -100,8 +100,9 @@ fn upsert(c: &Connection, e: &Entry, scan: i64, log: bool) -> rusqlite::Result<O
         }
         None => {
             let ext = ext_of(&e.name);
+            // בסריקה הראשונה הקבצים אינם חדשים: מועד ההוספה הוא מועד היצירה שלהם
             c.prepare_cached("INSERT INTO files(path,name,ext,dir,size,mtime,ctime,kind,first_seen,scan_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?
-                .execute(params![e.path, e.name, ext, e.dir, e.size, e.mtime, e.ctime, kind_of(&ext), now(), scan])?;
+                .execute(params![e.path, e.name, ext, e.dir, e.size, e.mtime, e.ctime, kind_of(&ext), if log { now() } else { e.ctime.clamp(0, now()) }, scan])?;
             let id = c.last_insert_rowid();
             c.prepare_cached("INSERT INTO fts(rowid,name,path,body,tags,stems) VALUES(?1,?2,?3,'','',?4)")?.execute(params![id, e.name, e.dir, text::stem_column(&e.name, &e.dir, "")])?;
             if log {

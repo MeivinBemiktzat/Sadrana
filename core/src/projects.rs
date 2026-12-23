@@ -363,7 +363,7 @@ pub fn missing(app: &App, id: i64) -> R<Value> {
     let mut broken = vec![];
     for r in app.db.rows("SELECT f.path,t.body FROM files f JOIN fts t ON t.rowid=f.id WHERE f.project_id=?1 AND f.kind IN ('document','presentation') AND t.body LIKE '%.%' LIMIT 500", [id])? {
         for n in file_refs(r["body"].as_str().unwrap_or("")) {
-            if broken.len() < 50 && app.db.one::<i64>("SELECT count(*) FROM files WHERE name=?1 COLLATE NOCASE", [&n]).unwrap_or(1) == 0 {
+            if broken.len() < 50 && app.db.one::<i64>("SELECT count(*) FROM files WHERE name=?1 COLLATE NOCASE OR substr(name,-length(?1)-1)=' '||?1", [&n]).unwrap_or(1) == 0 {
                 broken.push(json!({"name": n, "in": r["path"]}));
             }
         }

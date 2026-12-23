@@ -729,7 +729,7 @@ pub fn finish(mut r: Run, res: R<()>, kind: &str, owner: i64, trigger: &str, sta
             } else {
                 plan = Some(crate::ops::propose(&app, &r.title, &reason, kind, Some(owner), conv, r.ops.clone())?);
                 status = "waiting";
-                summary = format!("{} פעולות ממתינות לאישור", r.ops.len());
+                summary = if r.ops.len() == 1 { "פעולה אחת ממתינה לאישור".into() } else { format!("{} פעולות ממתינות לאישור", r.ops.len()) };
             }
         } else {
             summary = "הכול כבר במקום – לא נדרשו פעולות".into();

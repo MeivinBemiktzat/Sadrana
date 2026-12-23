@@ -272,10 +272,10 @@ pub fn set_key(app: &App, k: &str) -> R<Value> {
         return Err("המפתח אינו נראה תקין. יש להעתיק אותו במלואו מ-Google AI Studio".into());
     }
     // בודק לפני השמירה, כדי לא לדרוס מפתח תקין
-    let n = fetch_models(app, k).map_err(|e| e.text)?.len();
+    fetch_models(app, k).map_err(|e| e.text)?;
     app.db.set("api_key", &crate::secret::seal(k)?.into())?;
     refresh_models(app).map_err(|e| e.text)?;
-    Ok(json!({"ok": true, "models": n}))
+    Ok(json!({"ok": true, "models": app.db.get("models").and_then(|m| m.as_array().map(|a| a.len()))}))
 }
 
 pub fn output_text(v: &Value) -> String {
