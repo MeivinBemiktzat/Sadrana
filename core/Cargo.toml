@@ -1,0 +1,29 @@
+[package]
+name = "sadrana-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+ureq = { version = "2", default-features = false, features = ["native-tls", "json"] }
+native-tls = "0.2"
+rquickjs = { version = "0.9", default-features = false }
+notify = { version = "8", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+kamadak-exif = "0.6"
+lofty = "0.22"
+pdf-extract = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+blake3 = { version = "1", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+base64 = "0.22"
+dirs = "6"
+regex-lite = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
+
+[dev-dependencies]
+tiny_http = "0.12"

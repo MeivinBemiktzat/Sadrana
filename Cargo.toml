@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["core", "app", "devserver"]
+default-members = ["core", "devserver"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "UNLICENSED"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 1

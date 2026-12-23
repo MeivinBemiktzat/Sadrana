@@ -1,0 +1,14 @@
+{
+  "name": "sadrana-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "icon": "node icon.mjs" },
+  "devDependencies": {
+    "@fontsource/ibm-plex-sans-hebrew": "^5.2.0",
+    "@iconify-json/fluent-color": "^1.2.0",
+    "@phosphor-icons/core": "^2.1.0",
+    "esbuild": "^0.25.0",
+    "preact": "^10.26.0"
+  }
+}
