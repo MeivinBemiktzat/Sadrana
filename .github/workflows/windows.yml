@@ -52,8 +52,11 @@ jobs:
           if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\סדרנא.lnk")) { throw 'shortcut' }
           $p = Start-Process $exe '--selftest' -Wait -PassThru
           if ($p.ExitCode) { Get-Content "$env:TEMP\sadrana-selftest.txt"; throw 'selftest' }
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          Start-Process $exe
+          # פתיחת יציאת בדיקה לחלון. משתנה הסביבה אינו נאכף בתהליך עם הרשאות גבוהות, ולכן נעשה שימוש במדיניות
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $k -Force | Out-Null; Set-ItemProperty $k 'Sadrana.exe' '--remote-debugging-port=9222'
+          Start-Process $exe; Start-Sleep 8
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine
       - run: npm install --no-save --prefix e2e playwright-core@1.56
       - shell: pwsh
         run: |

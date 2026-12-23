@@ -117,10 +117,11 @@ struct Ui {
 fn open_window(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebContext) -> Result<Ui, String> {
     let s = app.db.get("window").unwrap_or(Value::Null);
     let icon = Icon::from_resource(1, None).ok();
+    let (sw, sh) = target.primary_monitor().map(|m| m.size().to_logical::<f64>(m.scale_factor()).into()).unwrap_or((1920.0, 1080.0));
     let mut b = WindowBuilder::new()
         .with_title("סדרנא")
-        .with_min_inner_size(LogicalSize::new(900.0, 600.0))
-        .with_inner_size(LogicalSize::new(1320.0, 860.0))
+        .with_min_inner_size(LogicalSize::new(720.0, 520.0))
+        .with_inner_size(LogicalSize::new(1320f64.min(sw * 0.94), 860f64.min(sh * 0.86)))
         .with_window_icon(icon.clone())
         .with_taskbar_icon(icon)
         .with_background_color((245, 247, 246, 255))
