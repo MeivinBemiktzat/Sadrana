@@ -562,7 +562,7 @@ pub fn graph(app: &App, project: Option<i64>, file: Option<i64>) -> R<Value> {
             ids.extend(top);
         }
         for r in app.db.rows("SELECT x.project_id a,y.project_id b,count(*) n FROM edges e JOIN files x ON x.id=e.a JOIN files y ON y.id=e.b WHERE x.project_id<y.project_id OR x.project_id>y.project_id GROUP BY min(x.project_id,y.project_id),max(x.project_id,y.project_id)", [])? {
-            links.push(json!({"a": format!("p{}", r["a"]), "b": format!("p{}", r["b"]), "type": "cross", "reason": format!("{} קשרים בין קבצי הפרויקטים", r["n"])}));
+            links.push(json!({"a": format!("p{}", r["a"]), "b": format!("p{}", r["b"]), "type": "cross", "reason": if r["n"] == 1 { "קשר אחד בין קבצי הפרויקטים".to_string() } else { format!("{} קשרים בין קבצי הפרויקטים", r["n"]) }}));
         }
         if ids.is_empty() {
             ids = app.db.with(|c| c.prepare("SELECT id FROM files f WHERE id IN (SELECT a FROM edges UNION SELECT b FROM edges) ORDER BY (SELECT count(*) FROM edges WHERE a=f.id OR b=f.id) DESC LIMIT 60")?.query_map([], |r| r.get(0))?.collect())?;

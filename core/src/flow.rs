@@ -711,6 +711,8 @@ pub fn finish(mut r: Run, res: R<()>, kind: &str, owner: i64, trigger: &str, sta
             e.clone()
         }
         Ok(()) if r.ops.is_empty() && r.out.is_empty() => "לא נמצאו קבצים לטיפול".to_string(),
+        Ok(()) if items == 0 => "הושלם, התוצאות מוצגות בפלט".to_string(),
+        Ok(()) if items == 1 => "נבדק קובץ אחד".to_string(),
         Ok(()) => format!("נבדקו {items} קבצים"),
     };
     let (mut plan, mut batch) = (None, None);
@@ -721,7 +723,7 @@ pub fn finish(mut r: Run, res: R<()>, kind: &str, owner: i64, trigger: &str, sta
             if auto {
                 let o = crate::ops::execute(&app, &r.title, &reason, kind, Some(owner), &r.ops)?;
                 batch = Some(o.batch);
-                summary = format!("בוצעו {} פעולות{}", o.ok, if o.failed > 0 { format!(", {} נכשלו", o.failed) } else { String::new() });
+                summary = format!("{}{}", if o.ok == 1 { "בוצעה פעולה אחת".to_string() } else { format!("בוצעו {} פעולות", o.ok) }, if o.failed > 0 { format!(", {} נכשלו", o.failed) } else { String::new() });
                 for e in &o.errors {
                     r.log.push(json!({"item": null, "text": e, "kind": "error"}));
                 }

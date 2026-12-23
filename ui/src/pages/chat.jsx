@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ago, api, fail, go, link, num, nFiles, on, run, size, store, toast, useData, useStore } from "../lib.js";
+import { count, ago, api, fail, go, link, num, nFiles, on, run, size, store, toast, useData, useStore } from "../lib.js";
 import { Btn, confirm, Empty, FileLine, I, Md, Menu, Path, PlanCard, prompt, RunBody, Pill, undo, dialog, Modal } from "../ui.jsx";
 import { Shelf } from "../charts.jsx";
 
@@ -18,7 +18,7 @@ function Card({ c }) {
   if (c.type === "files") return <FilesCard c={c} />;
   if (c.type === "memory") return <div class="note"><I n="brain" /><span>נשמר בזיכרון: {c.text}</span></div>;
   if (c.type === "undo") return <UndoCard id={c.batch} />;
-  if (c.type === "dups") return <div class="card"><h3>כפילויות</h3><p class="muted">{num(c.totals.files)} עותקים מיותרים, {size(c.totals.bytes)}</p>{c.groups.slice(0, 4).map((g, i) => <div key={i}><FileLine f={g.files.find((f) => f.keep) || g.files[0]} right={`${g.count} עותקים, ${size(g.waste)} מיותרים`} /></div>)}<div class="row"><Btn icon="copy" onClick={() => go("files", { tab: "dups" })}>סקירה וטיפול</Btn></div></div>;
+  if (c.type === "dups") return <div class="card"><h3>כפילויות</h3><p class="muted">{count(c.totals.files, "עותק מיותר אחד", "עותקים מיותרים")}, {size(c.totals.bytes)}</p>{c.groups.slice(0, 4).map((g, i) => <div key={i}><FileLine f={g.files.find((f) => f.keep) || g.files[0]} right={`${g.count} עותקים, ${size(g.waste)} מיותרים`} /></div>)}<div class="row"><Btn icon="copy" onClick={() => go("files", { tab: "dups" })}>סקירה וטיפול</Btn></div></div>;
   if (c.type === "compare") return <div class="card"><h3>השוואת תיקיות</h3><Path p={c.a} /><Path p={c.b} /><div class="facts mini"><span><b>{num(c.counts[0])}</b>רק בראשונה</span><span><b>{num(c.counts[1])}</b>רק בשנייה</span><span><b>{num(c.counts[2])}</b>שונים</span><span><b>{num(c.counts[3])}</b>זהים</span></div><div class="row"><Btn icon="columns" onClick={() => go("files", { tab: "compare", a: c.a, b: c.b })}>פירוט ההבדלים</Btn></div></div>;
   if (c.type === "folder") return <div class="card"><h3><Path p={c.path} /></h3><p class="muted">{nFiles(c.data.totals?.files)}, {size(c.data.totals?.bytes)}</p>{c.data.kinds?.length > 0 && <Shelf kinds={c.data.kinds} />}<div class="row"><Btn icon="folder-open" onClick={() => go("files", { path: c.path })}>פתיחה בסייר</Btn></div></div>;
   return null;
@@ -26,7 +26,7 @@ function Card({ c }) {
 function UndoCard({ id }) {
   const q = useData("batch", { id }, ["ops"]);
   const n = q.data?.filter((o) => o.status === "done").length;
-  return <div class="card row"><I n="arrow-counter-clockwise" s={24} /><div class="grow"><h3>ביטול פעולה קודמת</h3><p class="muted">{q.data ? (n ? `${num(n)} פעולות ישוחזרו למצב הקודם` : "הפעולות כבר בוטלו") : ""}</p></div>{n > 0 && <Btn kind="pri" onClick={() => undo(id)}>ביטול ושחזור</Btn>}</div>;
+  return <div class="card row"><I n="arrow-counter-clockwise" s={24} /><div class="grow"><h3>ביטול פעולה קודמת</h3><p class="muted">{q.data ? (n ? `${count(n, "פעולה אחת", "פעולות")} ישוחזרו למצב הקודם` : "הפעולות כבר בוטלו") : ""}</p></div>{n > 0 && <Btn kind="pri" onClick={() => undo(id)}>ביטול ושחזור</Btn>}</div>;
 }
 function FilesCard({ c }) {
   const [n, set] = useState(6);

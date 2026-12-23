@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { ago, api, base, dateTime, fail, go, kindColor, link, num, nFiles, OPS, PAL, projColor, run, size, toast, useData } from "../lib.js";
+import { count, ago, api, base, dateTime, fail, go, kindColor, link, num, nFiles, OPS, PAL, projColor, run, size, toast, useData } from "../lib.js";
 import { Btn, confirm, FileLine, Head, I, openFile, Path, Pill, Select, Tabs, View } from "../ui.jsx";
 import { Bars, Shelf, Time } from "../charts.jsx";
 
@@ -14,7 +14,7 @@ export default function Reports({ q }) {
       <Tabs value={tab} set={(x) => go("reports", { tab: x })} items={[["storage", "אחסון"], ["activity", "פעילות"], ["automations", "אוטומציות"], ["ai", "שימוש ב-AI"], ["backups", "גיבויים"]]} />
       <View q={d}>{(r) => ({
         storage: () => (<>
-          <div class="facts"><span><b>{num(r.totals.files)}</b>קבצים</span><span><b>{size(r.totals.bytes)}</b>נפח</span><a href={link("files", { tab: "dups" })}><b>{size(r.duplicates.bytes)}</b>בכפילויות ({num(r.duplicates.files)} עותקים)</a><a href={link("files", { tab: "search", unassigned: 1 })}><b>{num(r.totals.unassigned)}</b>ללא פרויקט</a><span><b>{num(r.totals.understood)}</b>קבצים שתוכנם נקרא</span></div>
+          <div class="facts"><span><b>{num(r.totals.files)}</b>קבצים</span><span><b>{size(r.totals.bytes)}</b>נפח</span><a href={link("files", { tab: "dups" })}><b>{size(r.duplicates.bytes)}</b>בכפילויות ({count(r.duplicates.files, "עותק אחד", "עותקים")})</a><a href={link("files", { tab: "search", unassigned: 1 })}><b>{num(r.totals.unassigned)}</b>ללא פרויקט</a><span><b>{num(r.totals.understood)}</b>קבצים שתוכנם נקרא</span></div>
           <section class="block"><h2>נפח לפי סוג</h2><Shelf kinds={r.kinds} pick={(kind) => go("files", { tab: "search", kind })} /></section>
           <div class="two"><section class="block"><h2>נפח לאורך זמן</h2><Time rows={r.trend} series={[{ k: "bytes", t: "נפח", c: PAL[0] }]} fmt={size} bytes /></section><section class="block"><h2>מספר הקבצים לאורך זמן</h2><Time rows={r.trend} series={[{ k: "files", t: "קבצים", c: PAL[0] }]} /></section></div>
           <div class="two"><section class="block"><h2>פרויקטים</h2><Bars rows={r.top_projects} label={(x) => x.name} pick={(x) => go("projects", { id: x.id })} sub={(x) => `${nFiles(x.files)}`} /></section><section class="block"><h2>תיקיות גדולות</h2><Bars rows={r.top_folders} label={(x) => base(x.dir)} pick={(x) => go("files", { path: x.dir })} sub={(x) => x.dir} /></section></div>

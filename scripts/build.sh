@@ -9,7 +9,9 @@ V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 cargo build --release --locked --target $T -p sadrana
 BIN=$PWD/target/installer; rm -rf "$BIN"; mkdir -p "$BIN" dist
 cp target/$T/release/sadrana.exe "$BIN/"
-cp "$(ls -t target/$T/release/build/webview2-com-sys-*/out/x64/WebView2Loader.dll | head -1)" "$BIN/"
+LOADER=$(find target/$T/release "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*x64*' -name WebView2Loader.dll -print -quit)
+[ -n "$LOADER" ] || { echo "WebView2Loader.dll לא נמצא" >&2; exit 1; }
+cp "$LOADER" "$BIN/"
 node scripts/licenses.mjs "$BIN/licenses.txt"
 python3 scripts/side.py "$BIN/side.bmp"
 (cd installer && makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$V" -DBIN="$BIN" -DART="$BIN" -DOUT="../dist/Sadrana-Setup-$V.exe" sadrana.nsi)

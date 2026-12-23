@@ -94,8 +94,12 @@ pub fn run(r: &mut Run, code: &str, inputs: &Value) -> R<()> {
     rt.set_memory_limit(256 << 20);
     rt.set_max_stack_size(512 << 10);
     let end = Instant::now() + Duration::from_secs(180);
+    // לולאה שאינה פונה לסדרנא נעצרת מהר; המתנה לקריאה ארוכה (למשל ל-Gemini) אינה נספרת
+    let idle = Duration::from_secs(20);
+    let last = Rc::new(std::cell::Cell::new(Instant::now()));
+    let (l1, l2) = (last.clone(), last.clone());
     let app = r.app.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > end || app.stopping.load(std::sync::atomic::Ordering::Relaxed))));
+    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > end || l1.get().elapsed() > idle || app.stopping.load(std::sync::atomic::Ordering::Relaxed))));
     let cx = Context::full(&rt).es()?;
     let items = json!(r.items.iter().map(|i| i.json()).collect::<Vec<_>>());
     let inner = Run::new(r.app.clone(), &r.title);
@@ -104,17 +108,19 @@ pub fn run(r: &mut Run, code: &str, inputs: &Value) -> R<()> {
     let res = cx.with(|c| -> R<()> {
         let f = Function::new(c.clone(), move |n: String, a: String| -> String {
             let a: Value = serde_json::from_str(&a).unwrap_or_default();
-            match dispatch(&mut c2.borrow_mut(), &n, &a) {
+            let out = match dispatch(&mut c2.borrow_mut(), &n, &a) {
                 Ok(v) => json!({"v": v}).to_string(),
                 Err(e) => json!({"e": e}).to_string(),
-            }
+            };
+            l2.set(Instant::now());
+            out
         })
         .es()?;
         c.globals().set("__call", f).es()?;
         c.eval::<(), _>(PRELUDE).es()?;
         let src = format!("sadrana.inputs={inputs};sadrana.items={items};(function(){{\n{code}\n}})(); undefined");
         c.eval::<rquickjs::Value, _>(src).catch(&c).map(|_| ()).map_err(|e| {
-            if Instant::now() > end { "הכלי חרג ממגבלת הזמן (3 דקות)".to_string() } else { format!("שגיאה בקוד הכלי: {}", cut(&e.to_string(), 400)) }
+            if Instant::now() > end || last.get().elapsed() > idle { "הקוד נעצר: הוא רץ זמן רב מדי בלי להתקדם".to_string() } else { format!("שגיאה בקוד הכלי: {}", cut(&e.to_string(), 400)) }
         })
     });
     let mut i = cell.borrow_mut();
