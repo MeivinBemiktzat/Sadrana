@@ -1,0 +1,44 @@
+# מפרסם מהדורה כשמספר הגרסה ב-Cargo.toml משתנה. גרסה שכבר פורסמה אינה נדרסת.
+name: release
+on:
+  push:
+    branches: [main, claude/dazzling-volta-cnws8x]
+    paths: [Cargo.toml, .github/workflows/release.yml]
+concurrency: { group: release, cancel-in-progress: false }
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "גרסה לא תקינה: $V"; exit 1; }
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qx "v$V"; then
+            echo "v$V כבר פורסמה"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !steps.v.outputs.skip }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: gnu-${{ hashFiles('Cargo.lock') }}
+          restore-keys: gnu-
+      - if: ${{ !steps.v.outputs.skip }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y mingw-w64 nsis python3-pil
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu && rustup default stable
+          scripts/build.sh
+      - if: ${{ !steps.v.outputs.skip }}
+        env: { V: '${{ steps.v.outputs.v }}' }
+        run: |
+          F=dist/Sadrana-Setup-$V.exe
+          awk -v h="## $V" '$0==h{p=1;next} /^## /{p=0} p' CHANGELOG.md > notes.md
+          printf '\nSHA-256: `%s`\n' "$(sha256sum "$F" | cut -d' ' -f1)" >> notes.md
+          gh release create "v$V" "$F" --target "$GITHUB_SHA" --title "סדרנא $V" --notes-file notes.md --latest
