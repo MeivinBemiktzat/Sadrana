@@ -2,7 +2,8 @@ import { useState } from "preact/hooks";
 import { ago, api, ask, count, fail, go, link, num, nFiles, run, toast, useData } from "../lib.js";
 import { Btn, Check, confirm, Empty, Field, FolderInput, Head, I, Load, Menu, Modal, RunBody, Select, Tabs, View } from "../ui.jsx";
 import { Code, Steps, STEPS } from "../steps.jsx";
-import { Runs } from "./automations.jsx";
+import { exportPack, importPack, Runs } from "./automations.jsx";
+import { showDry } from "../shell.jsx";
 
 const T = [
   { icon: "table", name: "רשימת קבצים לפי סוג", description: "דוח מסודר של כל הקבצים מסוג מסוים בתיקייה", mode: "flow", spec: { inputs: [{ key: "folder", label: "תיקייה", type: "folder", required: true }, { key: "ext", label: "סיומת", type: "text", default: "pdf" }], steps: [{ type: "source", folder: "{{folder}}", exts: ["{{ext}}"] }, { type: "sort", by: "modified", desc: true }, { type: "report", title: "רשימת קבצים", columns: ["name", "size", "modified", "project", "dir"] }] } },
@@ -14,7 +15,7 @@ const missing = sadrana.files({ folder: a }).filter(f => !there.has(f.name.toLow
 sadrana.report("קבצים שחסרים", ["שם", "נתיב"], missing.map(f => [f.name, f.path]));` } },
   { icon: "archive", name: "ארכוב קבצים ישנים", description: "מציע להעביר לארכיון קבצים שלא השתנו זמן רב", mode: "flow", spec: { inputs: [{ key: "folder", label: "תיקייה", type: "folder", required: true }, { key: "days", label: "ימים ללא שינוי", type: "number", default: 365 }], steps: [{ type: "source", folder: "{{folder}}" }, { type: "filter", match: "all", conditions: [{ field: "age_days", op: "gt", value: "{{days}}" }] }, { type: "move", dest: "documents/ארכיון/{year}" }] } },
 ];
-const API = [["files({folder, kinds, exts, text})", "רשימת קבצים מהאינדקס"], ["read(path)", "הטקסט שחולץ מקובץ"], ["report(title, columns, rows)", "טבלה בפלט"], ["print(text)", "שורת טקסט בפלט"], ["move(src, dst, reason)", "הצעת העברה"], ["copy, rename, trash, tag, assign, zip, write", "פעולות נוספות, תמיד לאישור"], ["ai(prompt, schema?)", "שאלה ל-Gemini"], ["projects(), folders(), duplicates(folder)", "מידע מסדרנא"], ["inputs.key", "ערכי השדות"]];
+const API = [["files({folder, kinds, exts, text})", "רשימת קבצים מהאינדקס"], ["read(path)", "הטקסט שחולץ מקובץ"], ["report(title, columns, rows)", "טבלה בפלט"], ["print(text)", "שורת טקסט בפלט"], ["move(src, dst, reason)", "הצעת העברה"], ["copy, rename, trash, tag, assign, zip, write", "פעולות נוספות, תמיד לאישור"], ["pdf(files, dst, {action})", "כלי PDF"], ["convert(src, dst, {side})", "המרת תמונה"], ["ai(prompt, schema?)", "שאלה ל-Gemini"], ["projects(), folders(), duplicates(folder)", "מידע מסדרנא"], ["inputs.key", "ערכי השדות"]];
 
 function Editor({ id, tpl }) {
   const [v, setV] = useState(() => ({ name: "", description: "", mode: "flow", ...tpl, spec: { inputs: [], steps: [], code: "", ...(tpl?.spec || {}) } }));
@@ -44,7 +45,7 @@ function RunTool({ t, close }) {
   const [r, setR] = useState(null), [busy, setBusy] = useState(false);
   const start = () => { setBusy(true); setR(null); return api("tool_run", { id: t.id, inputs: v }).then((x) => setR(x.run), fail).finally(() => setBusy(false)); };
   return (
-    <Modal title={t.name} sub={t.description} close={() => close()} wide="mid" foot={<><Btn kind="pri" icon="play" busy={busy} disabled={ins.some((i) => i.required && v[i.key] === "")} onClick={start}>{r ? "הפעלה נוספת" : "הפעלה"}</Btn><Btn onClick={() => close()}>סגירה</Btn></>}>
+    <Modal title={t.name} sub={t.description} close={() => close()} wide="mid" foot={<><Btn kind="pri" icon="play" busy={busy} disabled={ins.some((i) => i.required && v[i.key] === "")} onClick={start}>{r ? "הפעלה נוספת" : "הפעלה"}</Btn><Btn icon="test-tube" disabled={busy || ins.some((i) => i.required && v[i.key] === "")} onClick={() => showDry(t.name, "tool_dry", { ...t, inputs: v })}>הרצת ניסיון</Btn><Btn onClick={() => close()}>סגירה</Btn></>}>
       {ins.map((i) => i.type === "checkbox" ? <Check key={i.key} on={v[i.key]} set={(x) => setV({ ...v, [i.key]: x })}>{i.label || i.key}</Check> : <Field key={i.key} label={i.label || i.key}>{i.type === "folder" ? <FolderInput value={v[i.key]} set={(x) => setV({ ...v, [i.key]: x })} /> : <input type={i.type === "number" ? "number" : "text"} value={v[i.key]} onInput={(e) => setV({ ...v, [i.key]: e.currentTarget.value })} />}</Field>)}
       {!ins.length && !r && !busy && <p class="muted">הכלי מוכן להפעלה. שינויים בקבצים יוצגו לאישור לפני ביצוע.</p>}
       {busy && <Load />}{r && <RunBody key={r} id={r} />}
@@ -62,11 +63,11 @@ export default function Tools({ q }) {
   const cur = q.run && d.data?.find((t) => t.id === +q.run);
   return (
     <div class="page">
-      <Head title="הכלים שלי" sub="פעולות משלכם, שאפשר להריץ שוב ושוב"><Btn kind="pri" icon="plus" onClick={() => go("tools", { new: "x" })}>כלי חדש</Btn></Head>
+      <Head title="הכלים שלי" sub="פעולות משלכם, שאפשר להריץ שוב ושוב"><Btn icon="upload-simple" onClick={() => importPack()}>ייבוא</Btn><Btn kind="pri" icon="plus" onClick={() => go("tools", { new: "x" })}>כלי חדש</Btn></Head>
       <form class="describe" onSubmit={(e) => { e.preventDefault(); if (text.trim()) ask("בנה לי כלי אישי: " + text.trim()); }}><I n="chats" /><input value={text} aria-label="תיאור כלי" onInput={(e) => setText(e.currentTarget.value)} placeholder="תארו כלי במילים, למשל: כלי שסורק את תיקיית המוזיקה ומוצא שירים חסרים" /><Btn type="submit" disabled={!text.trim()}>בנייה בשיחה</Btn></form>
       <Tabs value={q.tab || ""} set={(x) => go("tools", x ? { tab: x } : {})} items={[["", "הכלים שלי", d.data?.length], ["templates", "תבניות"], ["runs", "היסטוריית הפעלות"]]} />
       <View q={d}>{(v) => q.tab === "runs" ? <Runs kind="tool" names={Object.fromEntries(v.map((t) => [t.id, t.name]))} /> : q.tab === "templates" ? cards : !v.length ? <><Empty icon="wrench" title="עוד אין כלים" text="תארו כלי במילים, בנו תהליך משלבים, או כתבו קוד." />{cards}</>
-        : <div class="toolgrid">{v.map((t) => <section key={t.id}><header><I n={t.mode === "code" ? "code" : "flow-arrow"} s={24} /><h3 dir="auto">{t.name}</h3><Menu items={[["pencil-simple", "עריכה", () => go("tools", { edit: t.id })], ["chats", "שינוי בשיחה", () => go("chat", { ctx: `כלי: ${t.name}` })], ["trash", "מחיקה", () => del(t), "danger"]]} /></header><p>{t.description}</p>{t.mode !== "code" && <div class="mini-steps">{t.spec.steps.map((s, i) => <I key={i} n={STEPS[s.type]?.icon || "gear"} s={18} title={STEPS[s.type]?.t} />)}</div>}<footer><Btn icon="play" onClick={() => go("tools", { run: t.id })}>הפעלה</Btn><small class="muted">{t.runs ? `${count(t.runs, "הפעלה אחת", "הפעלות")}, ${ago(t.last_run)}` : "טרם הופעל"}</small></footer></section>)}</div>}</View>
+        : <div class="toolgrid">{v.map((t) => <section key={t.id}><header><I n={t.mode === "code" ? "code" : "flow-arrow"} s={24} /><h3 dir="auto">{t.name}</h3><Menu items={[["pencil-simple", "עריכה", () => go("tools", { edit: t.id })], ["chats", "שינוי בשיחה", () => go("chat", { ctx: `כלי: ${t.name}` })], ["export", "ייצוא לקובץ", () => exportPack([], [t.id])], ["trash", "מחיקה", () => del(t), "danger"]]} /></header><p>{t.description}</p>{t.mode !== "code" && <div class="mini-steps">{t.spec.steps.map((s, i) => <I key={i} n={STEPS[s.type]?.icon || "gear"} s={18} title={STEPS[s.type]?.t} />)}</div>}<footer><Btn icon="play" onClick={() => go("tools", { run: t.id })}>הפעלה</Btn><small class="muted">{t.runs ? `${count(t.runs, "הפעלה אחת", "הפעלות")}, ${ago(t.last_run)}` : "טרם הופעל"}</small></footer></section>)}</div>}</View>
       {cur && <RunTool key={cur.id} t={cur} close={() => { if (location.hash.startsWith("#/tools")) go("tools"); }} />}
     </div>
   );

@@ -139,7 +139,7 @@ impl api::Shell for Sh {
         match k {
             "hotkey" => return hotkey(v.as_str()),
             "context_menu" => return context_menu(v == true),
-            "theme" => send(Ev::Theme),
+            "theme" | "font_size" => send(Ev::Theme),
             "lang" | "automations_paused" => {
                 // נשמר מיד לאחר החזרה מכאן
                 std::thread::spawn(|| {
@@ -311,7 +311,7 @@ fn single(quit: bool, proxy: &EventLoopProxy<Ev>) -> bool {
 
 struct Ui {
     window: Window,
-    _web: WebView,
+    web: WebView,
 }
 
 fn dark(app: &App, sys: Theme) -> bool {
@@ -326,6 +326,15 @@ fn forced(app: &App) -> Option<Theme> {
         Some("dark") => Some(Theme::Dark),
         Some("system") => None,
         _ => Some(Theme::Light),
+    }
+}
+/// גודל הטקסט: כל הממשק מוגדל יחד, כמו בדפדפן.
+fn zoom(app: &App) -> f64 {
+    match app.db.get("font_size").as_ref().and_then(|v| v.as_str()) {
+        Some("small") => 0.9,
+        Some("large") => 1.13,
+        Some("huge") => 1.28,
+        _ => 1.0,
     }
 }
 fn title(app: &App) -> &'static str {
@@ -372,6 +381,9 @@ fn web(app: &Arc<App>, window: &Window, ctx: &mut WebContext, page: &str) -> Res
         .with_url(format!("sadrana://localhost{page}"))
         .build(window)
         .map_err(|e| e.to_string())
+        .inspect(|w| {
+            let _ = w.zoom(zoom(app));
+        })
 }
 
 /// חלון קטן וצף לחיפוש מכל מקום ב-Windows.
@@ -398,7 +410,7 @@ fn open_quick(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebC
     window.set_visible(true);
     window.set_focus();
     let _ = v.focus();
-    Ok(Ui { window, _web: v })
+    Ok(Ui { window, web: v })
 }
 
 fn open_window(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebContext) -> Result<Ui, String> {
@@ -429,7 +441,7 @@ fn open_window(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut Web
     let web = web(app, &window, ctx, "/")?;
     window.set_visible(true);
     window.set_focus();
-    Ok(Ui { window, _web: web })
+    Ok(Ui { window, web: web })
 }
 
 fn save_window(app: &App, w: &Window) {
@@ -584,9 +596,10 @@ pub fn main() {
             }
             Event::UserEvent(Ev::Theme) => {
                 // ההגדרה נשמרת מיד לאחר מכן, ולכן הקריאה מושהית לרגע
-                std::thread::sleep(std::time::Duration::from_millis(60));
+                std::thread::sleep(std::time::Duration::from_millis(120));
                 if let Some(u) = &ui {
                     u.window.set_theme(forced(&app));
+                    let _ = u.web.zoom(zoom(&app));
                 }
             }
             Event::UserEvent(Ev::Quick) => {

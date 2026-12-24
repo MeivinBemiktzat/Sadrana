@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { en, lang, tr } from "./i18n.js";
 
 export async function api(cmd, body = {}) {
   let r;
@@ -30,9 +31,21 @@ export function on(type, f) {
   (bus[type] ??= new Set()).add(f);
   return () => bus[type].delete(f);
 }
+/* מראה: ערכת צבעים, צבע מוביל ושפה. נשמרים גם מקומית כדי שהחלון ייפתח נכון מיד */
+export function look(x = {}) {
+  const e = document.documentElement;
+  const dark = x.theme === "dark" || (x.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  e.dataset.theme = dark ? "dark" : "light";
+  e.dataset.accent = x.accent || "teal";
+  localStorage.look = JSON.stringify({ theme: x.theme, accent: x.accent });
+  if ((x.lang || "he") !== lang) { localStorage.lang = x.lang || "he"; location.reload(); }
+}
+try { look({ ...JSON.parse(localStorage.look || "{}"), lang }); } catch { look({ lang }); }
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => store.boot && look(store.boot.settings));
 export async function reboot() {
   store.boot = await api("boot");
-  store.index = store.boot.index;
+  look(store.boot.settings);
+  if (!store.boot.locked) store.index = store.boot.index;
   touch();
 }
 
@@ -47,7 +60,15 @@ export function dismiss(id) { store.toasts = store.toasts.filter((x) => x.id !==
 export const fail = (e) => toast(e.message || String(e), "bad");
 export const run = (cmd, body, okText) => api(cmd, body).then((r) => { if (okText) toast(okText); return r; }, (e) => { fail(e); return null; });
 
-const JOBS = { dups: "איתור הכפילויות", images: "ניתוח התמונות", knowledge: "בניית מפת הידע", models: "עדכון רשימת המודלים" };
+/** עבודת רקע: ממתין לסיומה ומחזיר את התוצאה. */
+export async function job(cmd, body, name = cmd) {
+  let off;
+  const p = new Promise((res, rej) => { off = on("job", (d) => d.name === name && (d.error ? rej(new Error(d.error)) : res(d.result))); });
+  waiting.add(name);
+  try { await api(cmd, body); return await p; } finally { off(); setTimeout(() => waiting.delete(name), 50); p.catch(() => {}); }
+}
+const waiting = new Set();
+const JOBS = { dups: "איתור הכפילויות", images: "ניתוח התמונות", knowledge: "בניית מפת הידע", models: "עדכון רשימת המודלים", sensitive: "איתור מידע רגיש", update_check: "בדיקת עדכונים" };
 export async function pump() {
   let since = 0;
   for (;;) {
@@ -64,10 +85,10 @@ export async function pump() {
         if (!first) {
           if (e.type === "error") toast(d.text, "bad");
           if (e.type === "notice") toast(d.title ? `${d.title}: ${d.text}` : d.text, "info");
-          if (e.type === "job") { delete store.progress[d.name]; if (d.error) toast(`${JOBS[d.name] || ""}: ${d.error}`, "bad"); touch(); }
+          if (e.type === "job") { delete store.progress[d.name]; if (d.error && !waiting.has(d.name)) toast(`${JOBS[d.name] || "הפעולה נכשלה"}: ${d.error}`, "bad"); touch(); }
         }
-        if (["roots", "settings", "plans", "models"].includes(e.type)) reboot().catch(() => {});
-        bus[e.type]?.forEach((f) => f(d));
+        if (["roots", "settings", "plans", "models", "lock", "saved", "update"].includes(e.type)) reboot().catch(() => {});
+        if (!first || !["navigate", "do", "drag", "apply", "job"].includes(e.type)) bus[e.type]?.forEach((f) => f(d));
       }
     } catch { await new Promise((r) => setTimeout(r, 1500)); }
   }
@@ -108,7 +129,7 @@ export const go = (page, q) => { location.hash = link(page, q); };
 export const ask = (text, context) => api("chat_send", { text, context }).then((r) => go("chat", { id: r.conv }), fail);
 
 /* ---------- עיצוב ערכים ---------- */
-const nf = new Intl.NumberFormat("he-IL");
+const nf = new Intl.NumberFormat(en ? "en-US" : "he-IL");
 export const num = (n) => nf.format(n || 0);
 export function size(b) {
   b = b || 0;
@@ -117,7 +138,7 @@ export function size(b) {
   while (b >= 1024 && i < 4) { b /= 1024; i++; }
   return `\u2066${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1).replace(/\.0$/, "")} ${u[i]}\u2069`;
 }
-const D = (o) => new Intl.DateTimeFormat("he-IL", o);
+const D = (o) => new Intl.DateTimeFormat(en ? "en-GB" : "he-IL", o);
 const f1 = D({ day: "numeric", month: "short", year: "numeric" }), f2 = D({ hour: "2-digit", minute: "2-digit" }), f3 = D({ day: "numeric", month: "short" }), f4 = D({ weekday: "long" });
 export const date = (t) => (t ? f1.format(t * 1000) : "");
 export const dateTime = (t) => (t ? `${f1.format(t * 1000)}, ${f2.format(t * 1000)}` : "");
@@ -144,8 +165,9 @@ export const thumb = (f, side = 240) => `/thumb/${hex(f.path)}/${side}?${f.mtime
 export const hasThumb = (f) => /^(jpe?g|png|gif|webp|bmp)$/.test(f.ext || "") || (f.kind === "audio" && f.meta?.cover);
 
 /* צבע שייך לסוג הקובץ ואינו משתנה לפי דירוג. מעבר לשמונה סוגים: "אחר". */
-export const PAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-export const OTHER = "#8b989c";
+/* הגוונים עצמם, לבהיר ולכהה, מוגדרים ב-style.css */
+export const PAL = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `var(--c${i})`);
+export const OTHER = "var(--c8)";
 export const KIND = {
   document: ["file-text", 0], image: ["image", 1], video: ["film-strip", 2], audio: ["music-notes", 3], archive: ["file-zip", 4],
   code: ["file-code", 5], spreadsheet: ["table", 6], presentation: ["presentation-chart", 7],
@@ -153,15 +175,17 @@ export const KIND = {
 };
 export const KIND_ONE = { document: "מסמך", image: "תמונה", video: "סרטון", audio: "שמע", archive: "ארכיון", code: "קוד", spreadsheet: "גיליון", presentation: "מצגת", ebook: "ספר", design: "עיצוב", app: "תוכנה", font: "גופן", other: "קובץ" };
 export const kindColor = (k) => PAL[KIND[k]?.[1]] || OTHER;
-export const kindHe = (k) => store.boot?.kinds.find((x) => x.id === k)?.label || "אחר";
+export const kindHe = (k) => tr(store.boot?.kinds?.find((x) => x.id === k)?.label || "אחר");
 export const projColor = (c) => PAL[(c || 0) % 8];
 
 export const OPS = {
   move: ["העברה", "arrow-bend-up-left"], copy: ["העתקה", "copy"], rename: ["שינוי שם", "pencil-simple"], trash: ["לסל השחזור", "trash"], mkdir: ["תיקייה חדשה", "folder-plus"],
   write: ["יצירת קובץ", "file-plus"], zip: ["כיווץ", "file-zip"], unzip: ["חילוץ", "package"], backup: ["גיבוי", "hard-drives"], tag: ["תיוג", "tag"], assign: ["שיוך לפרויקט", "folder-user"],
+  append: ["הוספת שורות לטבלה", "rows-plus-bottom"], pdf: ["כלי PDF", "file-pdf"], convert: ["המרת תמונה", "image-square"], restore: ["שחזור מגיבוי", "clock-counter-clockwise"],
   create_project: ["פרויקט חדש", "kanban"], create_automation: ["אוטומציה חדשה", "lightning"], create_tool: ["כלי חדש", "wrench"],
 };
 export const ORIGIN = { chat: "שיחה", automation: "אוטומציה", tool: "כלי אישי", manual: "ידני" };
 export const RUN = { ok: ["הושלמה", "good"], failed: ["נכשלה", "bad"], partial: ["הושלמה חלקית", "warn"], waiting: ["ממתינה לאישור", "info"], rejected: ["נדחתה", "mute"] };
+export const PDF = { merge: "איחוד", split: "פיצול לעמודים", extract: "עמודים נבחרים", remove: "הסרת עמודים", rotate: "סיבוב", compress: "הקטנת נפח", images: "PDF מתמונות" };
 export const CHANGE = { new: ["נוסף", "plus-circle"], modified: ["שונה", "pencil-simple"], removed: ["הוסר", "minus-circle"], moved: ["הועבר", "arrow-bend-up-left"] };
 export const nFiles = (n) => count(n || 0, "קובץ אחד", "קבצים");

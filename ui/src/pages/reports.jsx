@@ -1,8 +1,20 @@
-import { useState } from "preact/hooks";
-import { count, ago, api, base, dateTime, fail, go, kindColor, link, num, nFiles, OPS, PAL, projColor, run, size, toast, useData } from "../lib.js";
-import { Btn, confirm, FileLine, Head, I, openFile, Path, Pill, Select, Tabs, View } from "../ui.jsx";
-import { Bars, Shelf, Time } from "../charts.jsx";
+import { useEffect, useState } from "preact/hooks";
+import { count, ago, api, base, dateTime, fail, go, kindColor, link, num, nFiles, OPS, PAL, projColor, reboot, run, size, toast, useData, useStore } from "../lib.js";
+import { Btn, confirm, FileLine, Head, I, openFile, Path, Pill, Select, showFile, Tabs, View } from "../ui.jsx";
+import { Bars, Shelf, SizeMap, Time } from "../charts.jsx";
+import Backups from "./backups.jsx";
 
+function Usage() {
+  const u = useStore().boot.usage;
+  useEffect(() => { reboot().catch(() => {}); }, []);
+  const L = ({ t, n, l }) => <div class="grow"><div class="blockhead"><b>{t}</b><span class="muted">{l ? <>{num(n)} מתוך {num(l)} טוקנים</> : <>{num(n)} טוקנים</>}</span></div>{l && <span class="meter"><i class={n >= l * 0.8 ? "low" : ""} style={{ width: `${Math.min(100, (n / l) * 100)}%` }} /></span>}</div>;
+  return <section class="block"><div class="blockhead"><h2>שימוש ומגבלה</h2><a href={link("settings", { tab: "ai" })}>קביעת מגבלה</a></div><div class="two"><L t="היום" n={u.day} l={u.limit_day} /><L t="החודש" n={u.month} l={u.limit_month} /></div></section>;
+}
+function Map({ path }) {
+  const q = useData("size_map", { path: path || "" }, ["files"]);
+  return <View q={q}>{(d) => <section class="block"><div class="bar2">{path && <Btn icon="arrow-up" title="לתיקייה שמעל" onClick={() => go("reports", { tab: "map", path: d.parent || "" })} />}<b class="grow" dir="auto">{path ? d.path : "כל התיקיות המאונדקסות"}</b><span class="muted">{size(d.items.reduce((a, x) => a + x.bytes, 0))}</span>{path && <Btn icon="folder-open" onClick={() => go("files", { path })}>פתיחה בסייר</Btn>}</div>
+    {d.items.length ? <SizeMap items={d.items} pick={(r) => (r.dir ? go("reports", { tab: "map", path: r.path }) : showFile(r))} /> : <p class="muted">אין כאן קבצים מאונדקסים</p>}<p class="muted">שטח כל מלבן הוא חלקו בנפח. לחיצה על תיקייה נכנסת אליה.</p></section>}</View>;
+}
 export default function Reports({ q }) {
   const [days, setDays] = useState(30);
   const d = useData("report", { days }, ["files", "ops", "runs"]);
@@ -10,9 +22,9 @@ export default function Reports({ q }) {
   const save = (format) => api("report_export", { format }).then((r) => toast("הדוח נשמר בתיקיית המסמכים", "ok", ["פתיחה", () => openFile(r.path)]), fail);
   return (
     <div class="page">
-      <Head title="דוחות"><Select value={days} aria-label="תקופה" set={(x) => setDays(+x)} options={[[7, "שבוע אחרון"], [30, "30 יום"], [90, "90 יום"], [365, "שנה"]]} /><Btn icon="file-html" onClick={() => save("html")}>שמירת דוח</Btn><Btn icon="file-csv" onClick={() => save("csv")}>Excel</Btn></Head>
-      <Tabs value={tab} set={(x) => go("reports", { tab: x })} items={[["storage", "אחסון"], ["activity", "פעילות"], ["automations", "אוטומציות"], ["ai", "שימוש ב-AI"], ["backups", "גיבויים"]]} />
-      <View q={d}>{(r) => ({
+      <Head title="דוחות"><Select value={days} aria-label="תקופה" set={(x) => setDays(+x)} options={[[7, "שבוע אחרון"], [30, "30 יום"], [90, "90 יום"], [365, "שנה"]]} /><Btn icon="file-html" onClick={() => save("html")}>שמירת דוח</Btn><Btn icon="file-xls" onClick={() => save("xlsx")}>Excel</Btn></Head>
+      <Tabs value={tab} set={(x) => go("reports", { tab: x })} items={[["storage", "אחסון"], ["map", "מפת גודל"], ["activity", "פעילות"], ["automations", "אוטומציות"], ["ai", "שימוש ב-AI"], ["backups", "גיבויים"]]} />
+      {tab === "map" ? <Map path={q.path} /> : tab === "backups" ? <Backups /> : <View q={d}>{(r) => ({
         storage: () => (<>
           <div class="facts"><span><b>{num(r.totals.files)}</b>קבצים</span><span><b>{size(r.totals.bytes)}</b>נפח</span><a href={link("files", { tab: "dups" })}><b>{size(r.duplicates.bytes)}</b>בכפילויות ({count(r.duplicates.files, "עותק אחד", "עותקים")})</a><a href={link("files", { tab: "search", unassigned: 1 })}><b>{num(r.totals.unassigned)}</b>ללא פרויקט</a><span><b>{num(r.totals.understood)}</b>קבצים שתוכנם נקרא</span></div>
           <section class="block"><h2>נפח לפי סוג</h2><Shelf kinds={r.kinds} pick={(kind) => go("files", { tab: "search", kind })} /></section>
@@ -28,12 +40,11 @@ export default function Reports({ q }) {
           <section class="block"><h2>הפעלות לפי יום</h2><Time kind="bars" h={240} rows={r.runs} series={[{ k: "ok", t: "הושלמו", c: PAL[0] }, { k: "waiting", t: "המתינו לאישור", c: PAL[1] }, { k: "failed", t: "נכשלו", c: PAL[7] }]} /></section></>),
         ai: () => (<>
           <div class="facts"><span><b>{num(r.ai.totals.calls)}</b>פניות ל-Gemini</span><span><b>{num(r.ai.totals.tokens_in + r.ai.totals.tokens_out)}</b>טוקנים</span><span><b>{size(r.ai.totals.bytes)}</b>נשלחו</span><span><b>{num(r.ai.totals.failed)}</b>נכשלו</span></div>
+          <Usage />
           <div class="two"><section class="block"><h2>טוקנים לפי יום</h2><Time kind="bars" rows={r.ai.days} series={[{ k: "tokens", t: "טוקנים", c: PAL[0] }]} /></section><section class="block"><h2>לפי מטרה</h2><Bars rows={r.ai.purposes} value={(x) => x.n} fmt={num} label={(x) => x.purpose} sub={(x) => `${num(x.tokens)} טוקנים`} /></section></div>
           <section class="block"><div class="blockhead"><h2>מה נשלח לענן</h2>{r.ai.log.length > 0 && <button type="button" class="linkbtn" onClick={async () => { if (await confirm("ניקוי היומן", "רישום הפניות ל-Gemini יימחק מהמחשב.", "ניקוי")) run("ai_log_clear").then(d.reload); }}>ניקוי</button>}</div>
             {r.ai.log.length ? r.ai.log.map((l, i) => <details class="ailog" key={i}><summary><span class="grow">{l.purpose}</span><bdi class="muted">{l.model}</bdi><span class="muted">{size(l.bytes)}</span>{!l.ok && <Pill tone="bad">נכשל</Pill>}<span class="muted nowrap">{dateTime(l.ts)}</span></summary>{l.error && <p class="t-bad">{l.error}</p>}{l.shared?.length ? <><p>קבצים שמידע מתוכם נכלל בפנייה:</p>{l.shared.map((p) => <Path key={p} p={p} />)}</> : <p class="muted">לא נכלל תוכן של קבצים</p>}</details>) : <p class="muted">לא היו פניות</p>}</section></>),
-        backups: () => r.backups.length ? r.backups.map((b) => <section class="lrow tall" key={b.id}><I n="hard-drives" s={26} /><div class="grow"><b>{base(b.source)}</b><span class="fromto"><Path p={b.source} /><I n="arrow-left" s={14} /><Path p={b.dest} /></span><small class="muted">{b.message}</small></div><Pill tone={b.status === "ok" ? "good" : "bad"} icon={b.status === "ok" ? "check-circle" : "warning-circle"}>{b.status === "ok" ? "תקין" : "דורש בדיקה"}</Pill><span class="muted nowrap">{ago(b.last_run)}</span></section>)
-          : <div class="empty"><I n="hard-drives" s={44} /><h3>עוד לא בוצעו גיבויים</h3><p>צרו אוטומציית גיבוי. בכל הפעלה מועתק רק מה שהשתנה, וגרסאות קודמות נשמרות.</p><Btn kind="pri" onClick={() => go("automations", { new: 6 })}>יצירת גיבוי</Btn></div>,
-      }[tab] || (() => null))()}</View>
+      }[tab] || (() => null))()}</View>}
     </div>
   );
 }

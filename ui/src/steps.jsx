@@ -31,6 +31,8 @@ export const STEPS = {
   filter: { t: "סינון", icon: "funnel", g: "קבצים", d: "השארת קבצים שעונים לתנאים", f: [["match", "התאמה", "select", [["all", "כל התנאים"], ["any", "אחד התנאים"]]], ["conditions", "תנאים", "conds"]] },
   sort: { t: "מיון", icon: "sort-ascending", g: "קבצים", d: "קביעת הסדר", f: [["by", "לפי", "select", [["name", "שם"], ["size", "גודל"], ["modified", "תאריך שינוי"], ["ext", "סיומת"], ["project", "פרויקט"], ["track", "מספר רצועה"]]], ["desc", "סדר יורד", "bool"]] },
   limit: { t: "הגבלת כמות", icon: "hash", g: "קבצים", d: "רק הראשונים ברשימה", f: [["count", "מספר קבצים", "number"]] },
+  read_text: { t: "קריאת טקסט", icon: "scan", ai: 1, g: "הבנה", d: "מתמונות, מ-PDF סרוק ומהקלטות, לשימוש בשלבים הבאים", f: [] },
+  extract: { t: "חילוץ נתונים לטבלה", icon: "table", ai: 1, g: "הבנה", d: "למשל תאריך, ספק וסכום מחשבוניות", f: [["fields", "אילו נתונים", "tags", "כל שדה זמין אחר כך בתבניות, למשל {ספק}"], ["append_to", "הוספה לקובץ מצטבר", "text", "רשות. למשל documents/חשבוניות.csv"], ["title", "כותרת", "text"]] },
   ai_classify: { t: "סיווג לפי תוכן", icon: "sparkle", ai: 1, g: "הבנה", d: "Gemini בוחר קטגוריה לכל קובץ ומנמק", f: [["instruction", "איך לסווג", "area", "למשל: זהה אם המסמך הוא חשבונית, חוזה או מכתב"], ["categories", "קטגוריות", "tags"], ["only_matched", "להשאיר רק קבצים שסווגו", "bool"]] },
   ai_project: { t: "זיהוי פרויקט", icon: "kanban", g: "הבנה", d: "לפי תיקיות, מילות זיהוי ותוכן", f: [["only_matched", "להשאיר רק קבצים ששויכו", "bool", null, true]] },
   ai_ask: { t: "שאלה על הקבצים", icon: "chat-text", ai: 1, g: "הבנה", d: "Gemini עונה על סמך הקבצים שנבחרו", f: [["prompt", "השאלה", "area"], ["title", "כותרת", "text"]] },
@@ -38,17 +40,20 @@ export const STEPS = {
   move_to_project: { t: "העברה לתיקיית הפרויקט", icon: "folder-user", g: "פעולות", d: "לאחר זיהוי פרויקט", f: [["subfolder", "תיקיית משנה", "text", "רשות. " + TPL]] },
   copy: { t: "העתקה", icon: "copy", g: "פעולות", d: "עותק בתיקייה אחרת", f: [F.dest] },
   rename: { t: "שינוי שם", icon: "pencil-simple", g: "פעולות", d: "לפי תבנית", f: [["name", "השם החדש, ללא סיומת", "text", TPL]] },
+  ai_rename: { t: "שם לפי התוכן", icon: "magic-wand", ai: 1, g: "פעולות", d: "Gemini מציע שם לכל קובץ", f: [["style", "סגנון השמות", "text", "למשל: תאריך, שם הספק וסוג המסמך"]] },
+  convert: { t: "המרת תמונות", icon: "image-square", g: "פעולות", d: "פורמט וגודל, כעותקים חדשים", f: [["format", "פורמט", "select", [["jpg", "JPG"], ["png", "PNG"], ["webp", "WebP"], ["pdf", "PDF"], ["bmp", "BMP"], ["gif", "GIF"]]], ["side", "צלע ארוכה מרבית (פיקסלים)", "number", "ריק: ללא שינוי"], F.dest] },
+  pdf: { t: "כלי PDF", icon: "file-pdf", g: "פעולות", d: "איחוד, פיצול, סיבוב והקטנה", f: [["action", "פעולה", "select", [["merge", "איחוד לקובץ אחד"], ["images", "PDF מתמונות"], ["split", "פיצול לעמודים"], ["extract", "עמודים נבחרים"], ["remove", "הסרת עמודים"], ["rotate", "סיבוב"], ["compress", "הקטנת נפח"]]], ["pages", "עמודים", "text", "לעמודים נבחרים, להסרה ולסיבוב. למשל 1-3, 5"], ["degrees", "מעלות סיבוב", "select", [["90", "90"], ["180", "180"], ["270", "270"]]], F.dest] },
   tag: { t: "תיוג", icon: "tag", g: "פעולות", d: "הוספת תגיות", f: [["tags", "תגיות", "tags"]] },
   assign: { t: "שיוך לפרויקט", icon: "folder-star", g: "פעולות", d: "בלי להזיז את הקובץ", f: [["project", "פרויקט", "project", "ריק: הפרויקט שזוהה"]] },
   trash: { t: "העברה לסל השחזור", icon: "trash", g: "פעולות", d: "אפשר לשחזר בכל עת", f: [] },
   zip: { t: "כיווץ", icon: "file-zip", g: "פעולות", d: "כל הקבצים לארכיון אחד", f: [["dest", "קובץ היעד", "folder", "למשל: documents/ארכיון {date}.zip"]] },
-  backup: { t: "גיבוי", icon: "hard-drives", g: "תחזוקה", d: "מעתיק רק מה שהשתנה ושומר גרסאות קודמות", f: [["source", "תיקייה לגיבוי", "folder"], ["dest", "יעד הגיבוי", "folder"]] },
+  backup: { t: "גיבוי", icon: "hard-drives", g: "תחזוקה", d: "מעתיק רק מה שהשתנה ושומר גרסאות קודמות", f: [["source", "תיקייה לגיבוי", "folder"], ["dest", "יעד הגיבוי", "folder"], ["encrypted", "גיבוי מוצפן (הסיסמה נקבעת במסך הגיבויים)", "bool", null]] },
   duplicates: { t: "איתור כפילויות", icon: "copy-simple", g: "תחזוקה", d: "לפי תוכן זהה", f: [F.folder, ["action", "מה לעשות", "select", [["report", "דוח בלבד"], ["trash", "הצעה להעביר לסל"]]]] },
   versions: { t: "איתור גרסאות", icon: "stack", g: "תחזוקה", d: "קבצים שנראים כגרסאות של אותו מסמך", f: [F.folder] },
   missing: { t: "קבצים חסרים בפרויקט", icon: "list-magnifying-glass", g: "תחזוקה", d: "קובצי חובה, חוסר ברצף והפניות שבורות", f: [["project", "פרויקט", "project", "ריק: כל הפרויקטים"]] },
   gaps: { t: "חוסרים ברצף", icon: "list-numbers", g: "תחזוקה", d: "למשל רצועות חסרות באלבום", f: [["group", "קיבוץ לפי", "text", "ברירת מחדל: {artist} – {album}"], ["number", "שדה המספר", "text", "ברירת מחדל: track"]] },
   stats: { t: "מצב המחשב", icon: "chart-donut", g: "פלט", d: "סיכום נפחים, סוגים ושינויים", f: [] },
-  report: { t: "דוח קבצים", icon: "table", g: "פלט", d: "טבלה, ואפשר גם לשמור לקובץ", f: [["title", "כותרת", "text"], ["columns", "עמודות", "tags", "name, type, size, modified, dir, project, category, artist, album"], ["group", "קיבוץ לפי", "text", "למשל {project}"], ["save_to", "שמירה לתיקייה", "folder", "רשות"], ["format", "פורמט", "select", [["html", "דוח לקריאה"], ["csv", "Excel"]]]] },
+  report: { t: "דוח קבצים", icon: "table", g: "פלט", d: "טבלה, ואפשר גם לשמור לקובץ", f: [["title", "כותרת", "text"], ["columns", "עמודות", "tags", "name, type, size, modified, dir, project, category, artist, album"], ["group", "קיבוץ לפי", "text", "למשל {project}"], ["save_to", "שמירה לתיקייה", "folder", "רשות"], ["format", "פורמט", "select", [["html", "דוח לקריאה"], ["xlsx", "Excel"], ["csv", "CSV"]]]] },
   notify: { t: "הודעה", icon: "bell", g: "פלט", d: "התראה ב-Windows", f: [["message", "תוכן ההודעה", "text", "{count} מוחלף במספר הקבצים"]] },
   script: { t: "קוד", icon: "code", g: "פלט", d: "JavaScript בסביבה מבודדת", f: [["code", "קוד", "code"]] },
 };
@@ -83,7 +88,7 @@ export function Code({ value, set, rows = 16 }) {
 export const stepText = (s) => {
   const j = (x) => (Array.isArray(x) ? x.join(", ") : x);
   const kh = (x) => j([].concat(x || []).map((k) => store.boot.kinds.find((y) => y.id === k)?.label || k));
-  return [s.folder, s.kinds && kh(s.kinds), j(s.exts), s.text, s.dest, s.source, s.name, s.project, j(s.categories), j(s.tags), s.title, s.message, s.prompt, s.conditions && `${s.conditions.length} תנאים`, s.count, s.subfolder].filter(Boolean).join(" · ");
+  return [s.folder, s.kinds && kh(s.kinds), j(s.exts), s.text, s.dest, s.source, s.name, s.project, j(s.categories), j(s.fields), j(s.tags), s.format, s.style, s.title, s.message, s.prompt, s.conditions && `${s.conditions.length} תנאים`, s.count, s.subfolder].filter(Boolean).join(" · ");
 };
 
 export function Steps({ value = [], set, start }) {

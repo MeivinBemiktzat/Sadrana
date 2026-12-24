@@ -1,7 +1,7 @@
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import icons from "icons";
-import { api, base, count, dismiss, fail, go, hasThumb, KIND, kindColor, num, OPS, ORIGIN, parent, RUN, size, store, thumb, toast, touch, useData, useStore } from "./lib.js";
+import { api, base, count, dismiss, fail, go, hasThumb, KIND, kindColor, num, OPS, ORIGIN, parent, PDF, RUN, size, store, thumb, toast, touch, useData, useStore } from "./lib.js";
 
 export const I = ({ n, s = 20, c, title }) => (
   <svg class={"i " + (c || "")} width={s} height={s} viewBox="0 0 256 256" fill="currentColor" aria-hidden={!title} role={title ? "img" : undefined} aria-label={title} dangerouslySetInnerHTML={{ __html: icons[n] || icons.file }} />
@@ -141,6 +141,21 @@ export const pickFolder = (start = "", title = "בחירת תיקייה") => dia
   );
 });
 
+/** בחירת קובץ קיים, לפי סיומת. */
+export const pickFile = (ext, title) => dialog(({ close }) => {
+  const [path, set] = useState(store.boot.places.find((p) => p.place === "documents")?.path || "");
+  const q = useData("list", { path }), d = q.data;
+  const files = (d?.files || []).filter((f) => f.ext === ext);
+  return (
+    <Modal title={title} sub={path ? <Path p={path} /> : "בחרו מיקום"} close={() => close(null)} wide="mid">
+      <div class="picker">
+        {path && <button type="button" onClick={() => set(d?.parent || "")}><I n="arrow-up" />{d?.parent ? "לתיקייה שמעל" : "לכל המיקומים"}</button>}
+        {q.error ? <p class="muted pad">{q.error}</p> : !d ? <Load /> : <>{d.dirs.map((x) => <button type="button" key={x.path} onClick={() => set(x.path)}><I n={path ? "folder-simple" : placeIcon(x)} /><span dir="auto">{x.name}</span></button>)}{files.map((x) => <button type="button" key={x.path} onClick={() => close(x.path)}><I n="file" /><b dir="auto">{x.name}</b></button>)}{path && !files.length && <p class="muted pad">אין כאן קבצים מתאימים</p>}</>}
+      </div>
+    </Modal>
+  );
+});
+
 export function FolderInput({ value, set, placeholder = "בחרו תיקייה" }) {
   return (
     <div class="folderin"><input dir="ltr" value={value || ""} placeholder={placeholder} onInput={(e) => set(e.currentTarget.value)} />
@@ -176,8 +191,8 @@ export function Menu({ items, icon = "dots-three-vertical", title = "פעולו�
   }, [pos]);
   const open = (e) => {
     e.stopPropagation();
-    const r = ref.current.getBoundingClientRect(), h = items.length * 38 + 14;
-    set({ left: Math.max(8, Math.min(r.left, innerWidth - 248)), top: r.bottom + h > innerHeight ? Math.max(8, r.top - h) : r.bottom + 4 });
+    const r = ref.current.getBoundingClientRect(), h = Math.min(items.filter(Boolean).length * 39 + 14, innerHeight - 16);
+    set({ left: Math.max(8, Math.min(r.left, innerWidth - 268)), top: r.bottom + h > innerHeight ? Math.max(8, r.top - h) : r.bottom + 4 });
   };
   return (
     <span ref={ref} class="menuwrap"><Btn icon={icon} title={children ? undefined : title} kind={kind} onClick={open}>{children}</Btn>
@@ -204,7 +219,7 @@ export const FileLine = ({ f, right, sub }) => (
 );
 
 /* ---------- תוכניות פעולה ---------- */
-const TRIG = { new_file: "קובץ חדש", changed_file: "קובץ חדש או שינוי", schedule: "לפי לוח זמנים", manual: "ידנית" };
+const TRIG = { new_file: "קובץ חדש", changed_file: "קובץ חדש או שינוי", schedule: "לפי לוח זמנים", drive: "חיבור כונן", manual: "ידנית" };
 export function PlanBody({ p, skip, setSkip }) {
   const [all, setAll] = useState(false);
   const ops = all ? p.ops : p.ops.slice(0, 12);
@@ -220,12 +235,13 @@ export function PlanBody({ p, skip, setSkip }) {
             {pick && <Check on={!skip.has(o.i)} title="לכלול את הפעולה" set={(v) => { const s = new Set(skip); v ? s.delete(o.i) : s.add(o.i); setSkip(s); }} />}
             <I n={OPS[o.op]?.[1] || "gear"} s={18} c="muted" />
             <div class="grow">
-              <b dir="auto">{o.op.startsWith("create_") ? o.data?.name : base(o.src || o.dst)}</b>
+              <b dir="auto">{o.op.startsWith("create_") ? o.data?.name : base((o.op === "restore" && o.dst) || o.src || (o.op === "pdf" && o.data?.files?.[0]) || o.dst)}</b>
               {["move", "copy"].includes(o.op) && <span class="fromto"><Path p={parent(o.src)} /><I n="arrow-left" s={14} /><Path p={parent(o.dst)} /></span>}
-              {o.op === "rename" && <span class="fromto"><I n="arrow-left" s={14} /><bdi>{base(o.dst)}</bdi></span>}
+              {["rename", "convert", "pdf"].includes(o.op) && <span class="fromto"><I n="arrow-left" s={14} /><bdi>{base(o.dst)}</bdi></span>}
               {["backup", "unzip"].includes(o.op) && <span class="fromto"><Path p={o.src} /><I n="arrow-left" s={14} /><Path p={o.dst} /></span>}
               {["trash", "tag"].includes(o.op) && <Path p={parent(o.src)} />}
-              {["mkdir", "zip", "write"].includes(o.op) && <Path p={o.dst} />}
+              {["mkdir", "zip", "write", "append", "restore"].includes(o.op) && <Path p={o.dst} />}
+              {o.op === "pdf" && <small>{PDF[o.data?.action]}{o.data?.files?.length > 1 ? `, ${o.data.files.length} קבצים` : ""}{o.data?.pages ? `, עמודים ${o.data.pages}` : ""}</small>}
               {o.op === "zip" && <small>{count(o.data?.files?.length, "קובץ אחד", "קבצים")}</small>}
               {o.op === "tag" && <small>{[].concat(o.data?.tags || []).join(", ")}</small>}
               {o.op === "assign" && <small>{o.dst ? `פרויקט: ${o.dst}` : "ללא פרויקט"}</small>}
@@ -302,7 +318,7 @@ export function PlanCard({ id }) {
 }
 
 /* ---------- פלט של כלים ואוטומציות ---------- */
-export function Output({ run }) {
+export function Output({ run, ro }) {
   const out = run.output || [];
   const title = run.title || out.find((o) => o.title)?.title || "פלט";
   const save = (format) => api("export", { id: run.id, title, format }).then((r) => toast("הדוח נשמר בתיקיית המסמכים", "ok", ["פתיחה", () => openFile(r.path)]), fail);
@@ -312,7 +328,7 @@ export function Output({ run }) {
         <section key={i}>{o.title && <h4>{o.title}{o.type === "table" && <span class="muted"> {num(o.total ?? o.rows?.length)}</span>}</h4>}
           {o.type === "table" ? <Table cols={o.columns} rows={o.rows} /> : o.type === "markdown" ? <Md t={o.text} /> : <pre dir="auto">{typeof o.text === "string" ? o.text : JSON.stringify(o.text, null, 2)}</pre>}</section>
       ))}
-      {out.length > 0 && <div class="row"><Btn icon="file-html" onClick={() => save("html")}>שמירה כדוח</Btn>{out.some((o) => o.type === "table") && <Btn icon="file-csv" onClick={() => save("csv")}>שמירה ל-Excel</Btn>}</div>}
+      {out.length > 0 && !ro && <div class="row"><Btn icon="file-html" onClick={() => save("html")}>שמירה כדוח</Btn>{out.some((o) => o.type === "table") && <Btn icon="file-xls" onClick={() => save("xlsx")}>שמירה ל-Excel</Btn>}</div>}
     </div>
   );
 }

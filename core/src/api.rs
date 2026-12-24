@@ -25,7 +25,7 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice", "theme", "accent", "font_size", "home_cards", "tour_done", "lang", "ocr_engine", "ocr_auto", "transcribe_auto", "voice", "hotkey", "context_menu", "lock_idle", "limit_day", "limit_month", "sensitive_scan", "update_check", "update_silent"];
+const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice", "theme", "accent", "font_size", "home_cards", "tour_done", "lang", "ocr_engine", "ocr_auto", "transcribe_auto", "voice", "hotkey", "context_menu", "lock_idle", "limit_day", "limit_month", "sensitive_scan", "update_check"];
 /// הגדרות מראה בלבד, שמותר למסך הנעילה להכיר.
 const LOOK: &[&str] = &["theme", "accent", "font_size", "lang"];
 

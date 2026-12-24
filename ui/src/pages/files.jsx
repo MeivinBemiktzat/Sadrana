@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ago, api, ask, base, CHANGE, count, date, dateTime, fail, go, hasThumb, KIND, kindHe, link, num, nFiles, OPS, parent, run, sep, size, store, thumb, toast, useData, useStore } from "../lib.js";
-import { Btn, Check, confirm, dialog, Empty, Field, FileIcon, FileLine, FolderInput, I, Load, Menu, Modal, openFile, Path, pickFolder, Pill, placeIcon, prompt, propose, reveal, Select, setFileDialog, showFile, Tabs, TagInput, View } from "../ui.jsx";
+import { Btn, Check, confirm, dialog, Empty, Field, FileIcon, FileLine, FolderInput, I, Load, Menu, Modal, openFile, Path, pickFolder, Pill, placeIcon, prompt, propose, reveal, Select, setFileDialog, showFile, Switch, Tabs, TagInput, View } from "../ui.jsx";
 import { Shelf } from "../charts.jsx";
+import { asFile, toolItems } from "../filetools.jsx";
+import { attach } from "../shell.jsx";
 
 const dirDst = (d) => d.replace(/[\\/]+$/, "") + sep();
 export const actions = {
@@ -39,7 +41,7 @@ const fileMenu = (f, after) => [
   !f.dir && ["info", "פרטים וקשרים", () => showFile(f)], ["arrow-square-out", "פתיחה", () => (f.dir === true ? go("files", { path: f.path }) : openFile(f.path))], ["folder-open", "הצגה בסייר Windows", () => reveal(f.path)], "-",
   ["arrow-bend-up-left", "העברה", () => actions.move([f]).then(after)], ["copy", "העתקה", () => actions.move([f], "copy").then(after)], ["pencil-simple", "שינוי שם", () => actions.rename(f).then(after)],
   f.ext === "zip" ? ["package", "חילוץ", () => actions.unzip(f).then(after)] : ["file-zip", "כיווץ", () => actions.zip([f]).then(after)],
-  f.dir !== true && ["tag", "תיוג", () => actions.tag([f]).then(after)], f.dir !== true && ["kanban", "שיוך לפרויקט", () => actions.assign([f]).then(after)], "-", ["trash", "לסל השחזור", () => actions.trash([f]).then(after), "danger"],
+  ...(f.dir === true ? [] : ["-", ...toolItems([f.ext == null ? { ...asFile(f.path), ...f } : f], after), "-"]), f.dir !== true && ["tag", "תיוג", () => actions.tag([f]).then(after)], f.dir !== true && ["kanban", "שיוך לפרויקט", () => actions.assign([f]).then(after)], "-", ["trash", "לסל השחזור", () => actions.trash([f]).then(after), "danger"],
 ];
 
 /* ---------- כרטיס קובץ ---------- */
@@ -54,7 +56,7 @@ setFileDialog(({ path, close }) => {
   const m = { ...(f?.meta || {}), ...(f?.preview?.meta || {}) };
   return (
     <Modal title={f?.name || base(p)} sub={<Path p={parent(p)} />} close={() => close()} wide="big"
-      foot={f && !q.error && <><Btn kind="pri" icon="arrow-square-out" onClick={() => openFile(p)}>פתיחה</Btn><Btn icon="folder-open" onClick={() => reveal(p)}>הצגה בתיקייה</Btn><Btn icon="chats" onClick={() => { close(); go("chat", { ctx: p }); }}>שאלה על הקובץ</Btn><Menu items={fileMenu(f, after).slice(4)} kind=""  >פעולות</Menu></>}>
+      foot={f && !q.error && <><Btn kind="pri" icon="arrow-square-out" onClick={() => openFile(p)}>פתיחה</Btn><Btn icon="folder-open" onClick={() => reveal(p)}>הצגה בתיקייה</Btn><Btn icon="chats" onClick={() => { close(); attach([p]); go("chat"); }}>שאלה על הקובץ</Btn><Menu items={fileMenu(f, after).slice(4)} kind=""  >פעולות</Menu></>}>
       <View q={q}>{(f) => (
         <div class="fdlg">
           <div class="prev">
@@ -68,6 +70,7 @@ setFileDialog(({ path, close }) => {
               {!f.not_indexed && <><dt>פרויקט</dt><dd>{f.project ? <><a href={link("projects", { id: f.project_id })} onClick={() => close()}>{f.project}</a>{f.project_reason && <small>{f.project_reason}</small>}</> : "ללא"} <button type="button" class="linkbtn" onClick={() => actions.assign([f]).then(q.reload)}>שינוי</button></dd></>}
               {f.keywords && <><dt>נושאים</dt><dd>{f.keywords.split(" ").filter(Boolean).slice(0, 10).join(", ")}</dd></>}</dl>
             {!f.not_indexed && <Field label="תגיות"><TagInput value={(f.tags || "").split(" ").filter(Boolean)} placeholder="הוספת תגית" set={(v) => run("tags", { path: f.path, tags: v.map((x) => x.replace(/ /g, "_")).join(" ") }).then(q.reload)} /></Field>}
+            {f.private && <p class="row muted"><I n="lock" s={16} />קובץ פרטי, אינו נשלח ל-AI</p>}
             {f.not_indexed && <p class="muted">הקובץ אינו בתיקייה מאונדקסת, ולכן לא נשמר עליו מידע.</p>}
             {f.related?.length > 0 && <section><h4>קבצים קשורים</h4>{f.related.slice(0, 8).map((r) => <button type="button" class="fline" key={r.id + r.type} onClick={() => setP(r.path)}><FileIcon f={r} s={30} /><span class="grow"><b dir="auto">{r.name}</b><small class="muted">{r.reason}</small></span></button>)}<Btn kind="ghost" icon="graph" onClick={() => { close(); go("knowledge", { file: f.id }); }}>בגרף הקשרים</Btn></section>}
             {f.history?.length > 0 && <section><h4>היסטוריה ומיקומים קודמים</h4><ul class="log">{f.history.map((h, i) => <li key={i}><span>{CHANGE[h.kind]?.[0] || h.kind}{h.old_path && <Path p={h.old_path} />}</span><small class="muted">{ago(h.ts)}</small></li>)}</ul></section>}
@@ -101,7 +104,7 @@ export function FileList({ dirs = [], files, reload, view = "list", showDir, ext
       {pick.length > 0 && <div class="selbar"><Check on={pick.length === all.length} set={(v) => setSel(new Set(v ? all.map((f) => f.path) : []))} title="בחירת הכול" /><b>{count(pick.length, "נבחר פריט אחד", "נבחרו")}</b><span class="muted">{size(pick.reduce((a, f) => a + (f.size || 0), 0))}</span><span class="grow" />
         <Btn icon="arrow-bend-up-left" kind="ghost" onClick={() => actions.move(pick).then(done)}>העברה</Btn><Btn icon="copy" kind="ghost" onClick={() => actions.move(pick, "copy").then(done)}>העתקה</Btn><Btn icon="trash" kind="ghost" onClick={() => actions.trash(pick).then(done)}>לסל</Btn>
         <Menu items={[["file-zip", "כיווץ", () => actions.zip(pick).then(done)], real && ["tag", "תיוג", () => actions.tag(pick).then(done)], real && ["kanban", "שיוך לפרויקט", () => actions.assign(pick).then(done)], imgs.length > 0 && store.boot.ai_ready && ["eye", "ניתוח תמונות ב-Gemini", () => actions.describe(imgs)],
-          pick.length === 2 && pick.every((f) => f.dir === true) && ["columns", "השוואת התיקיות", () => go("files", { tab: "compare", a: pick[0].path, b: pick[1].path })], ["chats", "בקשה לסדרנא על הבחירה", () => go("chat", { ctx: pick.slice(0, 30).map((f) => f.path).join(" ; ") })]]} />
+          pick.length === 2 && pick.every((f) => f.dir === true) && ["columns", "השוואת התיקיות", () => go("files", { tab: "compare", a: pick[0].path, b: pick[1].path })], ["chats", "בקשה לסדרנא על הבחירה", () => { attach(pick.map((f) => f.path)); go("chat"); }], ...(real ? ["-", ...toolItems(pick, done)] : [])]} />
         <Btn icon="x" kind="ghost" title="ביטול הבחירה" onClick={() => setSel(new Set())} /></div>}
       <div class={view}>{all.slice(0, n).map((f) => (
         <div key={f.path} class={"fitem" + (sel.has(f.path) ? " on" : "")} onContextMenu={(e) => e.preventDefault()}>
@@ -144,7 +147,7 @@ function Browse({ q }) {
       <input class="mini" type="search" placeholder="סינון בתיקייה" value={f} onInput={(e) => setF(e.currentTarget.value)} />
       <Select value={so} set={setSo} aria-label="מיון" options={[["name", "לפי שם"], ["mtime", "לפי תאריך"], ["size", "לפי גודל"], ["kind", "לפי סוג"]]} />{seg}
       <Btn icon="folder-plus" title="תיקייה חדשה" onClick={() => actions.mkdir(path)} /><Btn icon="chart-donut" class={sum ? "on" : ""} onClick={() => setSum(!sum)}>ניתוח</Btn>
-      <Menu items={[["chats", "ארגון התיקייה עם סדרנא", () => go("chat", { ctx: path, text: "ארגן את התיקייה הזו והצג לי מה ישתנה" })], ["columns", "השוואה לתיקייה אחרת", () => pickFolder("", "לאיזו תיקייה להשוות?").then((b) => b && go("files", { tab: "compare", a: path, b }))], ["kanban", "הגדרה כפרויקט", () => run("project_save", { name: base(path), roots: [path] }, "הפרויקט נוצר").then((r) => r && go("projects", { id: r.id }))], ["folder-open", "פתיחה בסייר Windows", () => openFile(path)]]} /></div>
+      <Menu items={[["chats", "ארגון התיקייה עם סדרנא", () => { attach([path]); go("chat", { text: "ארגן את התיקייה הזו והצג לי מה ישתנה" }); }], ["squares-four", "מפת גודל", () => go("reports", { tab: "map", path })], ["columns", "השוואה לתיקייה אחרת", () => pickFolder("", "לאיזו תיקייה להשוות?").then((b) => b && go("files", { tab: "compare", a: path, b }))], ["kanban", "הגדרה כפרויקט", () => run("project_save", { name: base(path), roots: [path] }, "הפרויקט נוצר").then((r) => r && go("projects", { id: r.id }))], ["folder-open", "פתיחה בסייר Windows", () => openFile(path)]]} /></div>
     {d.data && d.data.indexed === false && <div class="note"><I n="info" /><span class="grow">התיקייה אינה מאונדקסת, ולכן אינה נכללת בחיפוש ובדוחות.</span><Btn onClick={() => run("root_add", { path }, "הסריקה התחילה")}>הוספה לאינדקס</Btn></div>}
     <div class={sum ? "split" : ""}>
       <View q={d}>{() => dirs.length + files.length ? <FileList dirs={dirs} files={files} reload={d.reload} view={view} /> : <Empty icon="folder-open" title={f ? "אין פריטים שמתאימים לסינון" : "התיקייה ריקה"} />}</View>
@@ -171,13 +174,16 @@ function SearchTab({ q }) {
   useEffect(() => { setT(q.q || ""); }, [q.q]);
   const set = (o) => go("files", { ...q, tab: "search", ...o });
   const [lim, setLim] = useState(200);
+  const saved = s.boot.saved.filter((x) => x.kind === "search");
+  const save = async () => { const n = await prompt("שמירת החיפוש", "שם", q.q || "", { yes: "שמירה" }); if (n) run("saved_add", { kind: "search", name: n, data: q }, "החיפוש נשמר"); };
   const body = { text: q.q || "", natural: true, kinds: q.kind ? [q.kind] : [], folder: q.folder || null, unassigned: q.unassigned === "1", new_days: q.new ? +q.new : null, project_id: q.project ? +q.project : null, tag: q.tag || null, min_size: q.min ? q.min * 1048576 : null, sort: q.sort || (q.q ? null : "mtime"), desc: q.sort === "name" ? false : true, limit: lim };
   const d = useData("search", body, ["files", "ops"]);
   const pr = useData("projects", {}, []);
   return (<>
     <form class="bar2" onSubmit={(e) => { e.preventDefault(); set({ q: t }); }}>
-      <div class="search in"><I n="magnifying-glass" /><input value={t} autofocus placeholder="למשל: חשבוניות מהשנה, תמונות עם לוגו כחול, מצגות על תקציב" onInput={(e) => setT(e.currentTarget.value)} /></div><Btn kind="pri" type="submit">חיפוש</Btn>{seg}
+      <div class="search in"><I n="magnifying-glass" /><input value={t} autofocus placeholder="למשל: חשבוניות מהשנה, תמונות עם לוגו כחול, מצגות על תקציב" onInput={(e) => setT(e.currentTarget.value)} /></div><Btn kind="pri" type="submit">חיפוש</Btn><Btn icon="bookmark-simple" title="שמירת החיפוש" disabled={!Object.entries(q).some(([k, v]) => v && k !== "tab")} onClick={save} />{seg}
     </form>
+    {saved.length > 0 && <div class="chips">{saved.map((x) => <span class="chip" key={x.id}><I n="bookmark-simple" s={16} /><a href={link("files", { ...x.data, tab: "search" })} dir="auto">{x.name}</a><button type="button" aria-label="הסרה" title="הסרה" onClick={() => run("saved_delete", { id: x.id })}><I n="x" s={12} /></button></span>)}</div>}
     <div class="filters">
       <Select value={q.kind} set={(kind) => set({ kind })} aria-label="סוג" options={[["", "כל הסוגים"], ...s.boot.kinds.map((k) => [k.id, k.label])]} />
       <Select value={q.new} set={(v) => set({ new: v })} aria-label="חדשים" options={[["", "מכל הזמנים"], ["1", "נוספו ביממה האחרונה"], ["7", "נוספו השבוע"], ["30", "נוספו החודש"]]} />
@@ -249,9 +255,30 @@ function Compare({ q }) {
   </>);
 }
 
-const TABS = [["", "סייר"], ["search", "חיפוש"], ["dups", "כפילויות"], ["similar", "גרסאות ודמיון"], ["unneeded", "לא נחוצים"], ["compare", "השוואה"]];
+const SK = { id: "מספר זהות", card: "כרטיס אשראי", password: "סיסמה", bank: "פרטי חשבון בנק", key: "מפתח גישה", passport: "דרכון" };
+function Sensitive() {
+  const s = useStore();
+  const d = useData("sensitive", {}, ["job", "files"]);
+  const [sel, setSel] = useState(new Set()), [all, setAll] = useState(false);
+  const busy = !!s.progress.sensitive;
+  const scan = () => run("sensitive_scan");
+  const priv = (p, on = true) => run("private", { paths: p, on }, on ? "סומן כפרטי, ולא יישלח ל-AI" : "הסימון הפרטי הוסר").then(() => { setSel(new Set()); d.reload(); });
+  return <View q={d}>{(r) => {
+    const open = r.items.filter((f) => !f.private && !f.ignored), v = all ? r.items : open;
+    return (<>
+      <div class="lead2"><div class="grow">{r.scanned ? <><b>{count(open.length, "קובץ אחד שכדאי לבדוק", "קבצים שכדאי לבדוק")}</b> <span class="muted">בדיקה אחרונה: {ago(r.scanned)}</span></> : "איתור קבצים שיש בהם מספרי זהות, כרטיסי אשראי, סיסמאות או מפתחות. הבדיקה מתבצעת כולה במחשב, ודבר לא נשלח."}</div><Btn icon="shield-check" kind={r.scanned ? "" : "pri"} busy={busy} onClick={scan}>{r.scanned ? "בדיקה מחדש" : "התחלת הבדיקה"}</Btn></div>
+      <div class="set"><div class="grow"><b>בדיקה אוטומטית של קבצים חדשים</b><p>כל קובץ שנכנס לאינדקס ייבדק במחשב</p></div><Switch on={s.boot.settings.sensitive_scan === true} label="בדיקה אוטומטית" set={(value) => run("setting", { key: "sensitive_scan", value })} /></div>
+      {r.items.length > open.length && <Check on={all} set={setAll}>להציג גם קבצים שכבר טופלו</Check>}
+      {sel.size > 0 && <div class="selbar"><b>{count(sel.size, "נבחר קובץ אחד", "נבחרו")}</b><span class="grow" /><Btn kind="pri" icon="lock" onClick={() => priv([...sel])}>סימון כפרטי</Btn><Btn kind="ghost" onClick={() => run("sensitive_ignore", { paths: [...sel] }).then(() => { setSel(new Set()); d.reload(); })}>זה בסדר, להתעלם</Btn></div>}
+      {v.length > 0 && <div class="block">{v.map((f) => <div class="lrow" key={f.path}><Check on={sel.has(f.path)} title="בחירה" set={(on) => { const n = new Set(sel); on ? n.add(f.path) : n.delete(f.path); setSel(n); }} /><button type="button" class="fmain" onClick={() => showFile(f)}><FileIcon f={f} /><span class="grow"><b dir="auto">{f.name}</b><Path p={parent(f.path)} /></span></button>{f.kinds.map((k) => <Pill key={k} tone="warn">{SK[k] || k}</Pill>)}{f.private ? <Btn icon="lock-open" kind="ghost" title="הסרת הסימון הפרטי" onClick={() => priv([f.path], false)} /> : <Btn icon="lock" onClick={() => priv([f.path])}>פרטי</Btn>}</div>)}</div>}
+      {r.scanned && !v.length && <Empty icon="shield-check" title="אין קבצים שממתינים לטיפול" text="קובץ שסומן כפרטי לא נשלח ל-AI, גם לא שמו." />}
+    </>);
+  }}</View>;
+}
+
+const TABS = [["", "סייר"], ["search", "חיפוש"], ["dups", "כפילויות"], ["similar", "גרסאות ודמיון"], ["unneeded", "לא נחוצים"], ["sensitive", "מידע רגיש"], ["compare", "השוואה"]];
 export default function Files({ q }) {
   const t = q.tab || "";
-  const P = { "": Browse, search: SearchTab, dups: Dups, similar: Similar, unneeded: Unneeded, compare: Compare }[t] || Browse;
+  const P = { "": Browse, search: SearchTab, dups: Dups, similar: Similar, unneeded: Unneeded, sensitive: Sensitive, compare: Compare }[t] || Browse;
   return <div class="page"><div class="head"><h1>קבצים</h1></div><Tabs items={TABS} value={t} set={(x) => go("files", x ? { tab: x } : {})} /><P q={q} /></div>;
 }

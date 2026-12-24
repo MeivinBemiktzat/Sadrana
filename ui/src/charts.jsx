@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dayShort, KIND, kindColor, kindHe, num, nFiles, OTHER, size } from "./lib.js";
 import { I } from "./ui.jsx";
+import { en } from "./i18n.js";
 
 function useWidth() {
   const ref = useRef(), [w, set] = useState(600);
@@ -59,12 +60,13 @@ export function Time({ rows, series, kind = "line", fmt = num, h = 200, bytes })
   const sum = (r) => series.reduce((a, s) => a + (r[s.k] || 0), 0);
   const top = (bytes ? niceB : nice)(Math.max(...rows.map((r) => (kind === "line" ? Math.max(...series.map((s) => r[s.k] || 0)) : sum(r))), 1));
   const n = rows.length;
-  const X = (i) => (kind === "line" ? w - 8 - (n < 2 ? iw / 2 : (i / (n - 1)) * iw) : w - 8 - ((i + 0.5) / n) * iw);
+  const flip = (x) => (en ? L + x : w - 8 - x);
+  const X = (i) => flip(kind === "line" ? (n < 2 ? iw / 2 : (i / (n - 1)) * iw) : ((i + 0.5) / n) * iw);
   const Y = (v) => T + ih - (v / top) * ih;
   const bw = Math.min(24, Math.max(2, iw / n - 4));
   const step = Math.ceil(n / Math.max(2, Math.floor(iw / 90)));
   const move = (e) => {
-    const b = e.currentTarget.getBoundingClientRect(), x = w - 8 - (e.clientX - b.left);
+    const b = e.currentTarget.getBoundingClientRect(), x = en ? e.clientX - b.left - L : w - 8 - (e.clientX - b.left);
     setAt(Math.max(0, Math.min(n - 1, kind === "line" ? Math.round((x / iw) * (n - 1)) : Math.floor((x / iw) * n))));
   };
   return (
@@ -77,10 +79,10 @@ export function Time({ rows, series, kind = "line", fmt = num, h = 200, bytes })
         <div class="plot">
           <svg width={w} height={h} onMouseMove={move} onMouseLeave={() => setAt(null)} role="img" aria-label={series.map((s) => s.t).join(", ") + " לאורך זמן"}>
             {[0, 0.25, 0.5, 0.75, 1].map((f) => <g key={f}><line x1={L} x2={w - 8} y1={Y(top * f)} y2={Y(top * f)} class="grid" /><text x={L - 8} y={Y(top * f) + 4} text-anchor="end" direction="ltr">{fmt(top * f).replace(/[\u2066\u2069]/g, "")}</text></g>)}
-            {rows.map((r, i) => i % step === 0 && <text key={i} x={X(i)} y={h - 6} text-anchor="middle" direction="rtl">{dayShort(r.day)}</text>)}
+            {rows.map((r, i) => i % step === 0 && <text key={i} x={X(i)} y={h - 6} text-anchor="middle" direction={en ? "ltr" : "rtl"}>{dayShort(r.day)}</text>)}
             {kind === "line" ? series.map((s) => <g key={s.k}>
               <path d={rows.map((r, i) => `${i ? "L" : "M"}${X(i)},${Y(r[s.k] || 0)}`).join("")} fill="none" stroke={s.c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-              {(at != null || n === 1) && <circle cx={X(at ?? 0)} cy={Y(rows[at ?? 0][s.k] || 0)} r="5" fill={s.c} stroke="#fff" stroke-width="2" />}</g>)
+              {(at != null || n === 1) && <circle cx={X(at ?? 0)} cy={Y(rows[at ?? 0][s.k] || 0)} r="5" fill={s.c} stroke="var(--card)" stroke-width="2" />}</g>)
               : rows.map((r, i) => { let y = 0; const vis = series.filter((s) => r[s.k] > 0); return vis.map((s, j) => {
                 const a = Y(y), v = r[s.k]; y += v;
                 const b = Y(y), hh = Math.max(a - b - (j ? 2 : 0), 1.5), rr = j === vis.length - 1 ? Math.min(4, hh, bw / 2) : 0, x = X(i) - bw / 2;
@@ -92,5 +94,42 @@ export function Time({ rows, series, kind = "line", fmt = num, h = 200, bytes })
         </div>
       )}
     </div>
+  );
+}
+
+/* חלוקת מלבן לפי נפח, כשהצלעות קרובות ככל האפשר לריבוע */
+function squarify(v, x, y, w, h) {
+  const out = [];
+  let i = 0, rest = v.reduce((a, r) => a + r.bytes, 0);
+  while (i < v.length && w > 1 && h > 1 && rest > 0) {
+    const side = Math.min(w, h), k = (w * h) / rest;
+    let sum = 0, best = Infinity, j = i;
+    for (; j < v.length; j++) {
+      const s = sum + v[j].bytes * k, hi = v[i].bytes * k, lo = v[j].bytes * k;
+      const r = Math.max((side * side * hi) / (s * s), (s * s) / (side * side * Math.max(lo, 1e-6)));
+      if (r > best) break;
+      best = r; sum = s;
+    }
+    const t = sum / side;
+    let o = 0;
+    for (; i < j; i++) { const l = (v[i].bytes * k) / t; out.push(w >= h ? { r: v[i], x, y: y + o, w: t, h: l } : { r: v[i], x: x + o, y, w: l, h: t }); o += l; rest -= v[i].bytes; }
+    if (w >= h) { x += t; w -= t; } else { y += t; h -= t; }
+  }
+  return out;
+}
+/** מפת גודל: שטח כל מלבן הוא חלקו בנפח. */
+export function SizeMap({ items, pick }) {
+  const [ref, w] = useWidth();
+  const [tip, setTip] = useState(null);
+  const h = 440, total = items.reduce((a, r) => a + r.bytes, 0) || 1;
+  const big = items.filter((r) => r.bytes / total > 0.002), cut = items.filter((r) => r.bytes / total <= 0.002);
+  const v = cut.length ? [...big, { name: "פריטים קטנים", rest: 1, files: cut.reduce((a, r) => a + (r.files || 1), 0), bytes: cut.reduce((a, r) => a + r.bytes, 0) }].filter((r) => r.bytes > 0) : big;
+  return (
+    <div class="smap" ref={ref} style={{ height: h }}>{squarify([...v].sort((a, b) => b.bytes - a.bytes), 0, 0, w, h).map(({ r, x, y, w: a, h: b }) => (
+      <button type="button" key={r.path || "rest"} disabled={r.rest} class={r.dir ? "d" : ""} style={{ insetInlineStart: x, top: y, width: Math.max(a - 2, 1), height: Math.max(b - 2, 1), ...(r.dir || r.rest ? {} : { "--k": kindColor(r.kind) }) }}
+        onMouseEnter={() => setTip(r)} onMouseLeave={() => setTip(null)} onFocus={() => setTip(r)} onClick={() => pick(r)} aria-label={`${r.name}: ${size(r.bytes)}`}>
+        {a > 64 && b > 30 && (r.rest ? <b>{r.name}</b> : <b dir="auto">{r.name}</b>)}{a > 64 && b > 50 && <small>{size(r.bytes)}</small>}</button>
+    ))}
+      {tip && <div class="maptip"><bdi>{tip.name}</bdi><b>{size(tip.bytes)}</b><span>{((tip.bytes / total) * 100).toFixed(1)}%</span>{(tip.dir || tip.rest) && <span>{nFiles(tip.files)}</span>}</div>}</div>
   );
 }

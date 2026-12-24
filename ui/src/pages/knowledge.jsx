@@ -69,8 +69,8 @@ function Graph({ data, focus }) {
         <svg width={size[0]} height={size[1]} onPointerDown={(e) => down(e, null)}><g ref={g}>
           {sim.links.map((l, i) => <line key={i} class={"e-" + l.type + (near && l.s !== sel && l.t !== sel ? " dim" : "") + (shown(l) ? "" : " hide")} />)}
           {sim.nodes.map((n) => <g key={n.id} class={`n ${n.type}${near && !near.has(n.id) ? " dim" : ""}${n === sel ? " sel" : ""}`} onPointerDown={(e) => down(e, n)} onDblClick={() => (n.type === "project" ? go("knowledge", { project: n.ref }) : n.type === "file" ? go("knowledge", { file: n.ref }) : go("files", { tab: "search", q: n.label }))}>
-            <circle r={n.r} fill={n.type === "project" ? projColor(n.color) : n.type === "topic" ? "#e4eceb" : "#fff"} stroke={n.type === "file" ? kindColor(n.kind) : n.type === "topic" ? "#9fb5b3" : "#fff"} />
-            <svg x={-n.r * 0.58} y={-n.r * 0.58} width={n.r * 1.16} height={n.r * 1.16} viewBox="0 0 256 256" fill={n.type === "project" ? "#fff" : n.type === "topic" ? "#466" : kindColor(n.kind)} dangerouslySetInnerHTML={{ __html: icons[n.type === "project" ? "kanban" : n.type === "topic" ? "hash" : KIND[n.kind]?.[0] || "file"] }} />
+            <circle r={n.r} fill={n.type === "project" ? projColor(n.color) : n.type === "topic" ? "var(--soft)" : "var(--card)"} stroke={n.type === "file" ? kindColor(n.kind) : n.type === "topic" ? "var(--edge)" : "var(--card)"} />
+            <svg x={-n.r * 0.58} y={-n.r * 0.58} width={n.r * 1.16} height={n.r * 1.16} viewBox="0 0 256 256" fill={n.type === "project" ? "var(--onpri)" : n.type === "topic" ? "var(--mute)" : kindColor(n.kind)} dangerouslySetInnerHTML={{ __html: icons[n.type === "project" ? "kanban" : n.type === "topic" ? "hash" : KIND[n.kind]?.[0] || "file"] }} />
             <text y={n.r + 14} text-anchor="middle">{n.label.length > 24 ? n.label.slice(0, 22) + "…" : n.label}</text></g>)}
         </g></svg>
         <div class="gctl"><Btn icon="plus" title="הגדלה" onClick={() => zoom(1.25)} /><Btn icon="minus" title="הקטנה" onClick={() => zoom(0.8)} /><Btn icon="corners-out" title="התאמה למסך" onClick={() => { fit(); paint(); }} /></div>

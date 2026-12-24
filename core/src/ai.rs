@@ -49,8 +49,8 @@ fn he_error(status: u16, code: &str, raw: &str) -> String {
 }
 
 pub fn agent(local: bool) -> R<&'static ureq::Agent> {
-    static A: std::sync::OnceLock<Option<ureq::Agent>> = std::sync::OnceLock::new();
-    A.get_or_init(|| {
+    static A: [std::sync::OnceLock<Option<ureq::Agent>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    A[local as usize].get_or_init(|| {
         // מאגר התעודות של Windows – תומך גם ברשתות עם תעודת סינון מקומית
         let tls = native_tls::TlsConnector::new().ok()?;
         Some(ureq::AgentBuilder::new().tls_connector(std::sync::Arc::new(tls)).try_proxy_from_env(!local).timeout_connect(Duration::from_secs(12)).timeout(Duration::from_secs(180)).user_agent("Sadrana").build())

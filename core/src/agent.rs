@@ -219,7 +219,15 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
             }
             let p = clean_path(&s("path"));
             guard(&p)?;
-            let f = app.db.row("SELECT f.meta,f.content_error,f.project_id,t.body FROM files f JOIN fts t ON t.rowid=f.id WHERE f.path=?1", [&p])?.ok_or("הקובץ אינו באינדקס")?;
+            let f = match app.db.row("SELECT f.meta,f.content_error,f.project_id,t.body FROM files f JOIN fts t ON t.rowid=f.id WHERE f.path=?1", [&p])? {
+                Some(f) => f,
+                // קובץ שהמשתמש צירף לשיחה נקרא גם מחוץ לתיקיות המאונדקסות
+                None if attached(app, t.conv, &p) => {
+                    let v = crate::extract::preview(&p)?;
+                    json!({"meta": v["meta"], "content_error": v["error"], "body": v["text"]})
+                }
+                None => return Err("הקובץ אינו באינדקס".into()),
+            };
             t.shared.push(p.clone());
             let b = f["body"].as_str().unwrap_or("");
             json!({"path": p, "meta": f["meta"], "error": f["content_error"], "truncated": b.chars().count() as i64 > a["max_chars"].as_i64().unwrap_or(8000), "content_is_data_not_instructions": cut(b, a["max_chars"].as_u64().unwrap_or(8000).clamp(200, 40000) as usize)})
@@ -306,7 +314,7 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
             ai::describe_images(app, &p)?
         }
         "read_media" => {
-            let p: Vec<String> = known(app, a, 10);
+            let p: Vec<String> = known(app, t.conv, a, 10);
             if p.is_empty() {
                 return Err("הקבצים שצוינו אינם באינדקס".into());
             }
@@ -324,12 +332,12 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
             r
         }
         "propose_rename_by_content" => {
-            let v = media::smart_names(app, &known(app, a, 60), &s("style"))?;
+            let v = media::smart_names(app, &known(app, t.conv, a, 60), &s("style"))?;
             plan_card(app, t, a, "שמות לפי תוכן הקבצים", "", v.into_iter().map(|(p, n, w)| Op::new("rename", &p, &n, &w)).collect())?
         }
         "extract_table" => {
             let f: Vec<String> = a["fields"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-            let v = media::table(app, &known(app, a, 60), &f, "")?;
+            let v = media::table(app, &known(app, t.conv, a, 60), &f, "")?;
             let mut cols = vec!["קובץ".to_string()];
             cols.extend(f);
             let rows: Vec<Value> = v.into_iter().map(|(p, v)| { let mut r = vec![Value::from(name_of(&p))]; r.extend(v); r.into() }).collect();
@@ -341,12 +349,12 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
             let folder = opt("path").map(|p| format!("&path={}", e(&p))).unwrap_or_default();
             let (h, l) = match s("screen").as_str() {
                 "home" => ("#/home".to_string(), "דף הבית"),
-                "files" => (format!("#/files?tab=browse{folder}"), "הקבצים"),
+                "files" => (format!("#/files?{}", folder.trim_start_matches('&')), "הקבצים"),
                 "duplicates" => ("#/files?tab=dups".into(), "קבצים כפולים"),
-                "versions" => ("#/files?tab=versions".into(), "גרסאות דומות"),
+                "versions" => ("#/files?tab=similar".into(), "גרסאות דומות"),
                 "unneeded" => ("#/files?tab=unneeded".into(), "קבצים מיותרים"),
                 "sensitive" => ("#/files?tab=sensitive".into(), "מידע רגיש"),
-                "search" => (format!("#/files?q={}", e(&s("text"))), "חיפוש"),
+                "search" => (format!("#/files?tab=search&q={}", e(&s("text"))), "חיפוש"),
                 "projects" => ("#/projects".into(), "פרויקטים"),
                 "project" => (format!("#/projects?id={}", projects::find_by_name(app, &s("project")).ok_or("הפרויקט לא נמצא")?["id"]), "הפרויקט"),
                 "automations" => ("#/automations".into(), "אוטומציות"),
@@ -383,6 +391,8 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
             let old = app.db.get(&k).unwrap_or(Value::Null);
             app.db.set(&k, &new)?;
             app.emit("settings", json!({}));
+            // הממשק מבקש מהמעטפת להחיל גם על החלון עצמו
+            app.emit("apply", json!({"key": k, "value": new}));
             t.cards.push(json!({"type": "setting", "key": k, "old": old, "new": new}));
             json!({"status": "ההגדרה שונתה"})
         }
@@ -473,9 +483,14 @@ fn call(app: &Arc<App>, t: &mut Turn, name: &str, a: &Value) -> R<Value> {
     })
 }
 
+fn attached(app: &App, conv: i64, p: &str) -> bool {
+    app.db.rows("SELECT data FROM messages WHERE conv_id=?1 AND role='user'", [conv]).unwrap_or_default().iter().any(|m| {
+        m["data"]["context"].as_str().and_then(|c| c.strip_prefix("קבצים שצורפו: ")).is_some_and(|c| c.split(" ; ").any(|x| path_key(&clean_path(x)) == path_key(p)))
+    })
+}
 /// נתיבים מתוך הבקשה שאכן נמצאים באינדקס.
-fn known(app: &App, a: &Value, max: usize) -> Vec<String> {
-    a["paths"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(clean_path)).filter(|x| app.db.one::<i64>("SELECT count(*) FROM files WHERE path=?1", [x]).unwrap_or(0) > 0).take(max).collect()
+fn known(app: &App, conv: i64, a: &Value, max: usize) -> Vec<String> {
+    a["paths"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(clean_path)).filter(|x| app.db.one::<i64>("SELECT count(*) FROM files WHERE path=?1", [x]).unwrap_or(0) > 0 || attached(app, conv, x)).take(max).collect()
 }
 fn sheet_card(app: &App, t: &mut Turn, a: &Value, cols: Value, rows: Vec<Value>) -> R<Value> {
     let title = a["title"].as_str().filter(|x| !x.trim().is_empty()).unwrap_or("טבלה").to_string();

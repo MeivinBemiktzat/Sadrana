@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { reboot, run, useStore } from "../lib.js";
 import { Btn, Check, I, Path, pickFolder, placeIcon } from "../ui.jsx";
 import { KeyBox } from "./settings.jsx";
+import { startTour } from "../shell.jsx";
 
 export default function Onboarding() {
   const s = useStore();
@@ -11,7 +12,7 @@ export default function Onboarding() {
   const [more, setMore] = useState([]);
   const [auto, setAuto] = useState(true);
   const folders = async () => { for (const p of [...sel]) if (!s.boot.roots.some((r) => r.path === p)) await run("root_add", { path: p }); setStep(1); };
-  const finish = async () => { await run("autostart", { on: auto }); await run("setting", { key: "onboarded", value: true }); location.hash = "#/home"; await reboot(); };
+  const finish = async () => { await run("autostart", { on: auto }); await run("setting", { key: "onboarded", value: true }); location.hash = "#/home"; await reboot(); startTour(); };
   const tog = (p, v) => { const n = new Set(sel); v ? n.add(p) : n.delete(p); setSel(n); };
   return (
     <div class="onb">
