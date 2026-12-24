@@ -40,6 +40,48 @@ fn shell_open(target: &str) -> R<()> {
     }
 }
 
+fn reg_get(root: HKEY, key: &str, name: &str) -> Option<String> {
+    let mut b = [0u16; 2048];
+    let mut n = (b.len() * 2) as u32;
+    let name = wide(name);
+    let r = unsafe { RegGetValueW(root, wide(key).as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), b.as_mut_ptr() as *mut _, &mut n) };
+    (r == 0).then(|| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)])).filter(|s| !s.trim().is_empty())
+}
+
+/// הפקודה של דפדפן ברירת המחדל, מתוך הרישום.
+fn browser_command() -> Option<String> {
+    let id = reg_get(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", "ProgId")?;
+    reg_get(HKEY_CLASSES_ROOT, &format!("{id}\\shell\\open\\command"), "")
+}
+
+/// פתיחת כתובת: כשב-Windows אין שיוך תקין לקישורים, מפעילים ישירות דפדפן מותקן.
+fn open_url(u: &str) -> R<()> {
+    unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), 0x2 | 0x4) };
+    if shell_open(u).is_ok() {
+        return Ok(());
+    }
+    if let Some(c) = browser_command() {
+        let (exe, rest) = match c.strip_prefix('"') {
+            Some(r) => r.split_once('"').unwrap_or((r, "")),
+            None => c.split_once(".exe").map(|(a, b)| (&c[..a.len() + 4], b)).unwrap_or((&c, "")),
+        };
+        let args = if rest.contains("%1") { rest.replace("%1", u) } else { format!("{rest} \"{u}\"") };
+        if std::path::Path::new(exe).is_file() && std::process::Command::new(exe).raw_arg(args.trim()).spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    for b in ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"] {
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            if let Some(p) = reg_get(root, &format!("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{b}"), "") {
+                if std::process::Command::new(p.trim_matches('"')).arg(u).spawn().is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err("לא נמצא דפדפן במחשב. העתיקו את הכתובת ופתחו אותה בדפדפן".into())
+}
+
 fn reg_set(key: &str, name: &str, val: Option<&str>) -> R<()> {
     unsafe {
         let mut h: HKEY = std::ptr::null_mut();
@@ -71,7 +113,7 @@ impl api::Shell for Sh {
         std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.replace('"', ""))).spawn().map(|_| ()).map_err(|e| io_he(&e))
     }
     fn url(&self, u: &str) -> R<()> {
-        shell_open(u)
+        open_url(u)
     }
     fn autostart(&self, on: Option<bool>) -> R<bool> {
         if let Some(on) = on {
@@ -327,7 +369,7 @@ pub fn main() {
                     Ok(u) => ui = Some(u),
                     Err(e) => {
                         message(&format!("לא ניתן להציג את החלון. נדרש רכיב Microsoft Edge WebView2, שכלול ב-Windows 11 וברוב מחשבי Windows 10.\nעמוד ההורדה הרשמי ייפתח כעת.\n\n{e}"));
-                        let _ = shell_open("https://developer.microsoft.com/microsoft-edge/webview2/");
+                        let _ = open_url("https://developer.microsoft.com/microsoft-edge/webview2/");
                         quit = true;
                     }
                 },

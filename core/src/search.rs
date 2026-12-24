@@ -376,8 +376,27 @@ fn hidden(_: &std::fs::DirEntry, n: &str) -> bool {
     n.starts_with('.')
 }
 
+/// כונן רשת מנותק עלול לעכב את Windows חצי דקה ויותר, ולכן הבדיקה רצה בצד והממשק מקבל את התוצאה האחרונה הידועה.
 pub fn places(app: &App) -> Vec<Value> {
-    let mut v: Vec<Value> = app.known_folders().into_iter().filter(|k| std::path::Path::new(&k.2).is_dir()).map(|k| json!({"path": k.2, "name": k.1, "place": k.0, "dir": true})).collect();
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<Vec<Value>>> = Mutex::new(None);
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let known: Vec<Value> = app.known_folders().into_iter().map(|k| json!({"path": k.2, "name": k.1, "place": k.0, "dir": true})).collect();
+    if !BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let k = known.clone();
+        std::thread::spawn(move || {
+            let v = scan_places(k);
+            *LAST.lock().unwrap() = Some(v);
+            BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(1200));
+    }
+    LAST.lock().unwrap().clone().unwrap_or(known)
+}
+fn scan_places(known: Vec<Value>) -> Vec<Value> {
+    let mut v: Vec<Value> = known.into_iter().filter(|k| std::path::Path::new(k["path"].as_str().unwrap_or("")).is_dir()).collect();
     v.extend(drives());
     v
 }

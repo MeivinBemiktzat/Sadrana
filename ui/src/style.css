@@ -152,3 +152,4 @@ pre{font:13px/1.55 Consolas,"Cascadia Mono",Plex,monospace;background:var(--soft
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.spin{animation-duration:2s!important}}
 body:has(main.p-chat) .toasts{bottom:96px}
 @media(max-width:1000px){.crumbs{flex-basis:calc(100% - 60px)}}
+.keyguide{border:1px solid var(--line);border-radius:10px;padding:11px 14px}.keyguide summary{font-weight:600;color:var(--pri)}.keyguide ol{margin:9px 0;padding-inline-start:20px;display:grid;gap:5px}.keyguide code{user-select:text}.keyguide p{margin:9px 0 0;font-size:14px}

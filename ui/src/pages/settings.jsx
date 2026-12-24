@@ -3,6 +3,22 @@ import { ago, api, fail, go, num, nFiles, reboot, run, size, store, toast, useSt
 import { Btn, confirm, Field, FolderList, Head, I, Path, pickFolder, Pill, reveal, Switch, Tabs } from "../ui.jsx";
 
 const set = (key, value, t) => run("setting", { key, value }, t).then(reboot);
+const KEY_URL = "https://aistudio.google.com/apikey";
+const copy = (t) => navigator.clipboard.writeText(t).then(() => toast("הכתובת הועתקה. הדביקו אותה בשורת הכתובת של הדפדפן"), () => toast("לא ניתן להעתיק. סמנו את הכתובת והעתיקו עם Ctrl+C", "bad"));
+function KeyGuide({ open }) {
+  return (
+    <details class="keyguide" open={open}><summary>איך מקבלים מפתח? זה חינם ולוקח כדקה</summary>
+      <ol>
+        <li>פותחים את העמוד של Google AI Studio ונכנסים עם חשבון Google.</li>
+        <li>לוחצים על <bdi>Create API key</bdi>. אם מופיעה בקשה לאשר תנאים או לבחור פרויקט, מאשרים וממשיכים.</li>
+        <li>לוחצים על סמל ההעתקה שליד המפתח.</li>
+        <li>חוזרים לכאן, מדביקים בשדה "מפתח API" ולוחצים על "בדיקה ושמירה".</li>
+      </ol>
+      <div class="row wrap"><Btn icon="arrow-square-out" onClick={() => run("url", { url: KEY_URL })}>פתיחת Google AI Studio</Btn><Btn icon="copy" onClick={() => copy(KEY_URL)}>העתקת הכתובת</Btn><code class="sel" dir="ltr">{KEY_URL}</code></div>
+      <p class="muted">המפתח אישי, ואין למסור אותו לאחרים. במפתח חינמי Google רשאית להשתמש במידע שנשלח לשיפור שירותיה.</p>
+    </details>
+  );
+}
 export function KeyBox({ done }) {
   const s = useStore();
   const [k, setK] = useState(""), [show, setShow] = useState(false), [err, setErr] = useState("");
@@ -13,7 +29,7 @@ export function KeyBox({ done }) {
       {s.boot.has_key && <p class="row t-good"><I n="check-circle" /><span class="grow">מפתח שמור במחשב, מוצפן לחשבון Windows שלכם</span><Btn icon="plugs" kind="ghost" onClick={del}>ניתוק</Btn></p>}
       <Field label={s.boot.has_key ? "החלפת מפתח" : "מפתח API"}><div class="folderin"><input dir="ltr" type={show ? "text" : "password"} autocomplete="off" spellcheck={false} value={k} onInput={(e) => setK(e.currentTarget.value)} /><Btn icon={show ? "eye-slash" : "eye"} title={show ? "הסתרה" : "הצגה"} onClick={() => setShow(!show)} /><Btn kind="pri" disabled={!k.trim()} onClick={save}>בדיקה ושמירה</Btn></div></Field>
       {err && <p class="t-bad row"><I n="warning-circle" />{err}</p>}
-      <p class="muted">מפתח חינמי מונפק ב-Google AI Studio. <button type="button" class="linkbtn" onClick={() => run("url", { url: "https://aistudio.google.com/apikey" })}>פתיחת העמוד<I n="arrow-square-out" s={14} /></button></p>
+      <KeyGuide open={!s.boot.has_key} />
     </form>
   );
 }

@@ -53,21 +53,27 @@ fn agent(local: bool) -> R<&'static ureq::Agent> {
     A.get_or_init(|| {
         // מאגר התעודות של Windows – תומך גם ברשתות עם תעודת סינון מקומית
         let tls = native_tls::TlsConnector::new().ok()?;
-        Some(ureq::AgentBuilder::new().tls_connector(std::sync::Arc::new(tls)).try_proxy_from_env(!local).timeout_connect(Duration::from_secs(12)).timeout(Duration::from_secs(240)).user_agent("Sadrana").build())
+        Some(ureq::AgentBuilder::new().tls_connector(std::sync::Arc::new(tls)).try_proxy_from_env(!local).timeout_connect(Duration::from_secs(12)).timeout(Duration::from_secs(180)).user_agent("Sadrana").build())
     })
     .as_ref()
     .ok_or("לא ניתן לאתחל חיבור מאובטח".into())
 }
 
+/// בקשות שליפה ובדיקות זמינות נקטעות מהר; רק יצירת תשובה מקבלת זמן ארוך.
 fn http(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value, AiErr> {
+    http_in(app, key, method, path, body, if method == "GET" { 20 } else { 180 })
+}
+fn http_in(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>, secs: u64) -> Result<Value, AiErr> {
     let a = agent(app.gemini_base.starts_with("http://127.0.0.1")).map_err(|e| AiErr::local(&e, "tls"))?;
-    let r = a.request(method, &format!("{}/v1beta/{path}", app.gemini_base)).set("x-goog-api-key", key).set("Api-Revision", "2026-05-20");
+    let r = a.request(method, &format!("{}/v1beta/{path}", app.gemini_base)).set("x-goog-api-key", key).set("Api-Revision", "2026-05-20").timeout(Duration::from_secs(secs));
     let r = match body {
         Some(b) => r.send_json(b),
         None => r.call(),
     };
     match r {
+        Ok(r) if is_page(&r) => Err(blocked()),
         Ok(r) => r.into_json().map_err(|_| AiErr::local("התקבלה תשובה לא תקינה מ-Gemini", "bad_response")),
+        Err(ureq::Error::Status(s, r)) if s == 418 || (is_page(&r) && s < 500) => Err(blocked()),
         Err(ureq::Error::Status(s, r)) => {
             let b: Value = r.into_json().unwrap_or_default();
             // חלק מהנתיבים מחזירים code מספרי ו-status טקסטואלי
@@ -76,10 +82,22 @@ fn http(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>) ->
             Err(AiErr { text: he_error(s, &code, &raw), code, status: s, raw })
         }
         Err(ureq::Error::Transport(t)) => {
-            let to = t.to_string().contains("timed out");
-            Err(AiErr::local(if to { "Gemini לא השיב בזמן. נסו שוב" } else { "אין חיבור לשירות Gemini. בדקו את החיבור לאינטרנט – הפעולות המקומיות ממשיכות לעבוד" }, if to { "timeout" } else { "offline" }))
+            let m = t.to_string().to_lowercase();
+            if m.contains("certificate") || m.contains("tls") || m.contains("ssl") {
+                return Err(AiErr::local("החיבור המאובטח ל-Gemini נכשל. אם יש במחשב סינון אינטרנט, ודאו שתעודת האבטחה שלו מותקנת ב-Windows ושהכתובת generativelanguage.googleapis.com פתוחה", "offline"));
+            }
+            let to = m.contains("timed out") || m.contains("timeout");
+            Err(AiErr::local(if to { "Gemini לא השיב בזמן. נסו שוב. אם זה חוזר, ייתכן שסינון האינטרנט אינו מאפשר גישה לכתובת generativelanguage.googleapis.com" } else { "אין חיבור לשירות Gemini. בדקו את החיבור לאינטרנט – הפעולות המקומיות ממשיכות לעבוד" }, if to { "timeout" } else { "offline" }))
         }
     }
+}
+
+/// דף אינטרנט במקום תשובת API: רשת או תוכנת סינון חוסמת את השירות.
+fn is_page(r: &ureq::Response) -> bool {
+    r.content_type().contains("html")
+}
+fn blocked() -> AiErr {
+    AiErr::local("רשת האינטרנט או תוכנת הסינון חוסמת את הגישה ל-Gemini. יש לבקש לפתוח את הכתובת generativelanguage.googleapis.com", "offline")
 }
 
 /// מילים במזהה המודל שמעידות שאינו מודל שפה כללי.
@@ -121,6 +139,10 @@ fn fetch_models(app: &App, key: &str) -> Result<Vec<Value>, AiErr> {
 pub fn refresh_models(app: &App) -> Result<Value, AiErr> {
     let k = key(app).ok_or_else(|| AiErr::local("לא הוזן מפתח API", "no_key"))?;
     let all = fetch_models(app, &k)?;
+    store_models(app, all)
+}
+
+fn store_models(app: &App, all: Vec<Value>) -> Result<Value, AiErr> {
     let old = app.db.get("models").and_then(|v| v.as_array().cloned()).unwrap_or_default();
     let ids: HashSet<String> = all.iter().filter_map(|m| m["name"].as_str().map(|s| s.trim_start_matches("models/").to_string())).collect();
     let mut list = vec![];
@@ -188,10 +210,10 @@ pub fn probe(app: &App, id: &str) -> Result<(), AiErr> {
     let k = key(app).ok_or_else(|| AiErr::local("לא הוזן מפתח API", "no_key"))?;
     let mut b = json!({"model": id, "store": false, "input": "Reply with the single word OK.", "tools": [{"type": "function", "name": "noop", "description": "Does nothing. Do not call.", "parameters": {"type": "object", "properties": {}}}], "generation_config": {"thinking_level": "low"}});
     let t = Instant::now();
-    let mut r = http(app, &k, "POST", "interactions", Some(&b));
+    let mut r = http_in(app, &k, "POST", "interactions", Some(&b), 40);
     if r.as_ref().err().is_some_and(|e| e.status == 400 && e.raw.to_lowercase().contains("thinking")) {
         b.as_object_mut().unwrap().remove("generation_config");
-        r = http(app, &k, "POST", "interactions", Some(&b));
+        r = http_in(app, &k, "POST", "interactions", Some(&b), 40);
     }
     match r {
         Ok(v) => {
@@ -272,9 +294,9 @@ pub fn set_key(app: &App, k: &str) -> R<Value> {
         return Err("המפתח אינו נראה תקין. יש להעתיק אותו במלואו מ-Google AI Studio".into());
     }
     // בודק לפני השמירה, כדי לא לדרוס מפתח תקין
-    fetch_models(app, k).map_err(|e| e.text)?;
+    let all = fetch_models(app, k).map_err(|e| e.text)?;
     app.db.set("api_key", &crate::secret::seal(k)?.into())?;
-    refresh_models(app).map_err(|e| e.text)?;
+    store_models(app, all).map_err(|e| e.text)?;
     Ok(json!({"ok": true, "models": app.db.get("models").and_then(|m| m.as_array().map(|a| a.len()))}))
 }
 
