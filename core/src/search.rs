@@ -449,3 +449,14 @@ pub fn folder_summary(app: &App, path: &str) -> R<Value> {
     let dup: i64 = app.db.one("SELECT count(*) FROM files f WHERE f.path>=?1 AND f.path<?2 AND f.hash IS NOT NULL AND EXISTS(SELECT 1 FROM files g WHERE g.hash=f.hash AND g.id<>f.id)", p())?;
     Ok(json!({"path": path, "indexed": crate::scan::root_of(app, &path).is_some(), "totals": t, "kinds": kinds, "biggest": big, "recent": recent, "topics": top.into_iter().take(12).map(|x| x.0).collect::<Vec<_>>(), "projects": projects, "duplicates": dup}))
 }
+
+/// אותיות הכוננים המחוברים; שליפה מהירה שאינה פונה לכוננים עצמם.
+#[cfg(windows)]
+pub fn drive_letters() -> Vec<String> {
+    let m = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+    (0..26).filter(|i| m >> i & 1 == 1).map(|i| format!("{}:\\", (b'A' + i as u8) as char)).collect()
+}
+#[cfg(not(windows))]
+pub fn drive_letters() -> Vec<String> {
+    vec!["/".into()]
+}

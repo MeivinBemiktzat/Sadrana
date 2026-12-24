@@ -144,6 +144,16 @@ Section
   ${EndIf}
 SectionEnd
 
+; עדכון שקט מתוך סדרנא: פתיחה מחדש בסיום
+Section
+  ${GetParameters} $R2
+  ClearErrors
+  ${GetOptions} $R2 "/RELAUNCH" $R3
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\Sadrana.exe"'
+  ${EndIf}
+SectionEnd
+
 Section "Uninstall"
   SetShellVarContext current
   !insertmacro CloseApp
@@ -156,6 +166,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\סדרנא.lnk"
   Delete "$DESKTOP\סדרנא.lnk"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sadrana"
+  DeleteRegKey HKCU "Software\Classes\*\shell\Sadrana"
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\Sadrana"
   DeleteRegKey HKCU "${TOASTKEY}"
   DeleteRegKey HKCU "${UNKEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "למחוק גם את הנתונים של סדרנא?$\r$\n$\r$\nיימחקו ההגדרות, מפתח ה-API, האינדקס, האוטומציות, ההיסטוריה וגם הקבצים שנמצאים בסל השחזור של סדרנא. שאר הקבצים במחשב לא יושפעו." /SD IDNO IDNO keep

@@ -76,7 +76,7 @@ pub fn text(s: &Value) -> String {
     o
 }
 
-fn cell(v: &Value) -> String {
+pub fn cell(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
@@ -85,22 +85,25 @@ fn cell(v: &Value) -> String {
     }
 }
 
+pub fn csv_row(r: &Value) -> String {
+    let q = |v: &Value| {
+        let mut c = cell(v);
+        // מניעת פירוש כנוסחה
+        if c.starts_with(['=', '+', '@', '\t']) || (c.starts_with('-') && c.parse::<f64>().is_err()) {
+            c.insert(0, '\'');
+        }
+        format!("\"{}\"", c.replace('"', "\"\""))
+    };
+    r.as_array().map(|a| a.iter().map(q).collect::<Vec<_>>().join(",")).unwrap_or_default() + "\r\n"
+}
+
 /// ייצוא פלט של כלי/דוח לקובץ HTML עצמאי או CSV שנפתח נכון ב-Excel.
 pub fn export(title: &str, out: &[Value], csv: bool) -> String {
     if csv {
         let mut s = String::from("\u{FEFF}");
-        let q = |v: &Value| {
-            let mut c = cell(v);
-            // מניעת פירוש כנוסחה
-            if c.starts_with(['=', '+', '@', '\t']) || (c.starts_with('-') && c.parse::<f64>().is_err()) {
-                c.insert(0, '\'');
-            }
-            format!("\"{}\"", c.replace('"', "\"\""))
-        };
         for o in out.iter().filter(|o| o["type"] == "table") {
             for r in std::iter::once(&o["columns"]).chain(o["rows"].as_array().into_iter().flatten()) {
-                s.push_str(&r.as_array().map(|a| a.iter().map(q).collect::<Vec<_>>().join(",")).unwrap_or_default());
-                s.push_str("\r\n");
+                s.push_str(&csv_row(r));
             }
             s.push_str("\r\n");
         }

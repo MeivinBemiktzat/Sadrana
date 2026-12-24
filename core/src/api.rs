@@ -1,5 +1,5 @@
 //! שער הפקודות של הממשק.
-use crate::{agent, ai, automations, dups, extract, flow, kinds, ops, projects, reports, scan, search, util::*, App};
+use crate::{agent, ai, automations, backup, dups, extract, flow, kinds, media, ops, pdf, projects, reports, safe, scan, search, sheet, tasks, update, util::*, App};
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -9,6 +9,14 @@ pub trait Shell: Send + Sync {
     fn reveal(&self, path: &str) -> R<()>;
     fn url(&self, url: &str) -> R<()>;
     fn autostart(&self, on: Option<bool>) -> R<bool>;
+    /// החלת הגדרה שנוגעת למערכת ההפעלה: קיצור מקשים, תפריט ימני, ערכת צבעים
+    fn apply(&self, _key: &str, _value: &Value) -> R<()> {
+        Ok(())
+    }
+    /// הפעלת קובץ התקנה שאומת, וסגירת התוכנה
+    fn install(&self, path: &str, silent: bool) -> R<()>;
+    /// סגירת חלון החיפוש המהיר, או מעבר ממנו לחלון הראשי
+    fn quick(&self, _open_main: bool) {}
 }
 
 pub struct Reply {
@@ -17,10 +25,16 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice"];
+const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice", "theme", "accent", "font_size", "home_cards", "tour_done", "lang", "ocr_engine", "ocr_auto", "transcribe_auto", "voice", "hotkey", "context_menu", "lock_idle", "limit_day", "limit_month", "sensitive_scan", "update_check", "update_silent"];
+/// הגדרות מראה בלבד, שמותר למסך הנעילה להכיר.
+const LOOK: &[&str] = &["theme", "accent", "font_size", "lang"];
 
 pub fn handle(app: &Arc<App>, sh: &dyn Shell, path: &str, body: &[u8]) -> Reply {
+    let locked = app.locked.load(std::sync::atomic::Ordering::Relaxed);
     if let Some(q) = path.strip_prefix("/thumb/") {
+        if locked {
+            return Reply { status: 403, mime: "text/plain".into(), body: vec![] };
+        }
         // הנתיב מקודד hex כדי להימנע מבעיות קידוד בכתובת
         let (hex, side) = q.split_once('/').unwrap_or((q, "240"));
         let p = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Vec<_>>();
@@ -33,7 +47,7 @@ pub fn handle(app: &Arc<App>, sh: &dyn Shell, path: &str, body: &[u8]) -> Reply 
     let r = match path.strip_prefix("/api/") {
         Some(c) => {
             let a: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cmd(app, sh, c, &a))).unwrap_or_else(|_| Err("אירעה תקלה פנימית. הפעולה לא הושלמה".into()))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if locked { cmd_locked(app, sh, c, &a) } else { cmd(app, sh, c, &a) })).unwrap_or_else(|_| Err("אירעה תקלה פנימית. הפעולה לא הושלמה".into()))
         }
         None => Err("לא נמצא".into()),
     };
@@ -60,6 +74,26 @@ fn bg(app: &Arc<App>, name: &'static str, f: impl FnOnce(&Arc<App>) -> R<Value> 
     Ok(json!({"started": true}))
 }
 
+/// כל עוד סדרנא נעולה, הממשק מקבל רק את מסך הסיסמה.
+fn cmd_locked(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
+    match c {
+        "poll" => {
+            let mut v = app.poll(a["since"].as_u64().unwrap_or(0));
+            if let Some(e) = v["events"].as_array_mut() {
+                e.retain(|e| e["type"] == "settings" || e["type"] == "lock");
+            }
+            Ok(v)
+        }
+        "boot" => Ok(json!({"locked": true, "version": env!("CARGO_PKG_VERSION"), "settings": LOOK.iter().map(|k| (k.to_string(), app.db.get(k).unwrap_or(Value::Null))).collect::<serde_json::Map<_, _>>()})),
+        "unlock" => safe::unlock(app, a["password"].as_str().unwrap_or("")).map(|_| json!({})),
+        "quick_close" => {
+            sh.quick(false);
+            Ok(json!({}))
+        }
+        _ => Err("סדרנא נעולה".into()),
+    }
+}
+
 fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
     let id = || a["id"].as_i64().ok_or("חסר מזהה".to_string());
@@ -78,6 +112,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
                 "kinds": kinds::KINDS.iter().map(|k| json!({"id": k.0, "label": k.1})).chain([json!({"id": "other", "label": "אחר"})]).collect::<Vec<_>>(),
                 "steps": flow::STEPS.iter().map(|x| x.0).collect::<Vec<_>>(), "places": search::places(app), "roots": app.db.rows("SELECT * FROM roots ORDER BY path", [])?,
                 "index": &*app.index.lock().unwrap(), "pending": app.db.one::<i64>("SELECT count(*) FROM plans WHERE status='pending'", [])?, "sep": std::path::MAIN_SEPARATOR.to_string(),
+                "usage": ai::usage(app), "update": update::state(app), "has_lock": safe::has_lock(app), "ocr_local": app.ocr.lock().unwrap().is_some(), "saved": app.db.rows("SELECT id,kind,name,data FROM saved ORDER BY id", [])?,
                 "autostart": sh.autostart(None).unwrap_or(false), "data": app.data.to_string_lossy(), "db_size": std::fs::metadata(app.data.join("sadrana.db")).map(|m| m.len()).unwrap_or(0),
             }))
         }
@@ -87,6 +122,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             v["project_list"] = projects::list(app)?.into_iter().take(6).collect::<Vec<_>>().into();
             v["runs"] = app.db.rows("SELECT r.id,r.ts,r.status,r.summary,r.owner_id,a.name FROM runs r JOIN automations a ON a.id=r.owner_id WHERE r.kind='automation' ORDER BY r.id DESC LIMIT 6", [])?.into();
             v["plans"] = app.db.rows("SELECT id,title,reason,origin,created FROM plans WHERE status='pending' ORDER BY id DESC LIMIT 6", [])?.into();
+            v["tasks"] = tasks::list(app, None)?.into_iter().filter(|t| t["done"].is_null()).take(8).collect::<Vec<_>>().into();
             v["trend"] = app.db.rows("SELECT day,files,bytes FROM snapshots ORDER BY day DESC LIMIT 30", [])?.into();
             Ok(v)
         }
@@ -96,7 +132,12 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
                 return Err("הגדרה לא מוכרת".into());
             }
             let v = if matches!(k.as_str(), "exclude" | "ai_private") { json!(a["value"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|p| search::resolve_folder(app, p)).collect::<Vec<_>>()) } else { a["value"].clone() };
+            // הגדרה שמערכת ההפעלה סירבה לה אינה נשמרת כאילו הצליחה
+            sh.apply(&k, &v)?;
             app.db.set(&k, &v)?;
+            if k == "sensitive_scan" && v == true {
+                let _ = bg(app, "sensitive", |app| safe::scan(app));
+            }
             if k == "exclude" {
                 app.enqueue(scan::Job::All);
             }
@@ -164,11 +205,17 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             let p = clean_path(&s("path"));
             let mut f = app.db.rows(&format!("SELECT {},f.content_error,f.hash FROM files f WHERE f.path=?1", search::COLS), [&p])?.pop().unwrap_or_else(|| json!({"path": p, "name": name_of(&p), "ext": ext_of(&p), "kind": kinds::kind_of(&ext_of(&p)), "not_indexed": true}));
             if let Some(i) = f["id"].as_i64() {
+                f["private"] = ai::private(app, &p).into();
+                f["read"] = app.db.row("SELECT e.engine,e.ts FROM extra e WHERE e.file_id=?1 AND e.text<>''", [i])?.unwrap_or_default();
                 f["related"] = projects::related(app, i)?.into();
                 f["history"] = app.db.rows("SELECT ts,kind,path,old_path FROM changes WHERE file_id=?1 ORDER BY id DESC LIMIT 20", [i])?.into();
             }
             if a["preview"] != false {
                 f["preview"] = extract::preview(&p)?;
+                if let Some(e) = app.db.row("SELECT e.text FROM extra e JOIN files f ON f.id=e.file_id WHERE f.path=?1 AND e.text<>''", [&p])? {
+                    let t = format!("{}\n{}", f["preview"]["text"].as_str().unwrap_or(""), e["text"].as_str().unwrap_or(""));
+                    f["preview"]["text"] = cut(t.trim(), 12000).into();
+                }
             }
             Ok(f)
         }
@@ -239,12 +286,25 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
         // אוטומציות וכלים
         "automations" => Ok(json!(automations::list(app)?)),
         "automation_save" => Ok(json!({"id": automations::save(app, oid, a)?})),
-        "automation_toggle" => {
-            let on = a["on"] == true;
-            let sp = app.db.row("SELECT spec FROM automations WHERE id=?1", [id()?])?.unwrap_or_default();
-            app.db.exec("UPDATE automations SET enabled=?1,next_run=?2 WHERE id=?3", params![on, automations::next_run(&sp["spec"], now()), id()?])?;
-            ok
+        "automation_toggle" => automations::toggle(app, id()?, a["on"] == true).map(|_| json!({})),
+        "automation_dry" => {
+            let a = a.clone();
+            bg(app, "dry", move |app| automations::dry(app, &a))
         }
+        "tool_dry" => {
+            let a = a.clone();
+            bg(app, "dry", move |app| {
+                if a["mode"] == "code" { crate::script::check(a["spec"]["code"].as_str().unwrap_or(""))? } else { flow::validate(&a["spec"]["steps"])? }
+                flow::dry_tool(app, &a, &a["inputs"])
+            })
+        }
+        "pack_export" => {
+            let ids = |k: &str| a[k].as_array().into_iter().flatten().filter_map(|x| x.as_i64()).collect::<Vec<_>>();
+            let t = automations::pack(app, &ids("automations"), &ids("tools"))?;
+            save_file(app, "ייצוא אוטומציות וכלים", "סדרנא – אוטומציות וכלים", "json", json!({"text": t}))
+        }
+        "pack_read" => automations::unpack(app, &clean_path(&s("path")), None),
+        "pack_import" => automations::unpack(app, &clean_path(&s("path")), Some(&a["pick"].as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect::<Vec<_>>())),
         "automation_delete" => {
             app.db.exec("DELETE FROM automations WHERE id=?1", [id()?])?;
             app.db.exec("DELETE FROM runs WHERE kind='automation' AND owner_id=?1", [id()?])?;
@@ -275,8 +335,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
         "run" => app.db.row("SELECT * FROM runs WHERE id=?1", [id()?])?.ok_or("הריצה לא נמצאה".into()),
         "export" => {
             let r = app.db.row("SELECT output FROM runs WHERE id=?1", [id()?])?.ok_or("הריצה לא נמצאה")?;
-            let csv = a["format"] == "csv";
-            save_report(app, &s("title"), r["output"].as_array().map(|x| x.as_slice()).unwrap_or(&[]), csv)
+            save_report(app, &s("title"), r["output"].as_array().map(|x| x.as_slice()).unwrap_or(&[]), &s("format"))
         }
         // דוחות
         "report" => reports::full(app, a["days"].as_i64().unwrap_or(30)),
@@ -291,7 +350,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
                 g("top_folders", json!(["תיקייה", "קבצים", "נפח"]), &|k| json!([k["dir"], k["files"], sz(&k["bytes"])]), "תיקיות גדולות"),
                 g("biggest", json!(["קובץ", "נתיב", "גודל"]), &|k| json!([k["name"], k["path"], sz(&k["size"])]), "הקבצים הגדולים"),
             ];
-            save_report(app, "דוח מצב המחשב", &out, a["format"] == "csv")
+            save_report(app, "דוח מצב המחשב", &out, &s("format"))
         }
         // שיחות
         "chats" => Ok(json!(app.db.rows("SELECT id,title,created,updated FROM conversations ORDER BY updated DESC LIMIT 200", [])?)),
@@ -308,16 +367,162 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             app.db.exec("DELETE FROM messages WHERE conv_id=?1", [id()?])?;
             app.db.exec("DELETE FROM conversations WHERE id=?1", [id()?]).map(|_| json!({}))
         }
+        "voice" => Ok(json!({"text": media::voice(app, a["audio"].as_str().unwrap_or(""))?})),
+        // תוכן: זיהוי טקסט, שמות וטבלאות
+        "read_text" => {
+            let p = paths();
+            bg(app, "read_text", move |app| media::read_text(app, &p))
+        }
+        "smart_rename" => {
+            let (p, st) = (paths(), s("style"));
+            bg(app, "smart_rename", move |app| {
+                let v = media::smart_names(app, &p, &st)?;
+                if v.is_empty() {
+                    return Err("השמות הקיימים כבר מתאימים לתוכן, ואין מה לשנות".into());
+                }
+                let o = v.into_iter().map(|(p, n, w)| ops::Op::new("rename", &p, &n, &w)).collect();
+                Ok(json!({"plan": ops::propose(app, "שמות לפי תוכן הקבצים", "הצעה של Gemini", "manual", None, None, o)?}))
+            })
+        }
+        "table" => {
+            let p = paths();
+            let f: Vec<String> = a["fields"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            bg(app, "table", move |app| {
+                let rows: Vec<Value> = media::table(app, &p, &f, "")?.into_iter().map(|(p, v)| { let mut r = vec![name_of(&p).into()]; r.extend(v); Value::Array(r) }).collect();
+                let mut head = vec!["קובץ".to_string()];
+                head.extend(f);
+                Ok(json!({"type": "table", "title": "נתונים שחולצו", "columns": head, "rows": rows, "skipped": p.len() - rows.len()}))
+            })
+        }
+        "table_save" => save_report(app, &s("title"), std::slice::from_ref(&a["table"]), &s("format")),
+        "pdf_pages" => Ok(json!({"pages": pdf::count(&clean_path(&s("path")))?})),
+        // כלי קבצים שיוצרים קובץ חדש ליד המקור: מבוצעים בלחיצה, וניתנים לביטול
+        "make" => {
+            let o: Vec<ops::Op> = serde_json::from_value(a["ops"].clone()).es()?;
+            if o.is_empty() || o.iter().any(|o| !["pdf", "convert", "zip", "unzip"].contains(&o.op.as_str())) {
+                return Err("פעולה לא מורשית".into());
+            }
+            let t = s("title");
+            bg(app, "make", move |app| {
+                let mut o = o;
+                for x in o.iter_mut().filter(|x| x.op == "pdf" && x.dst.is_empty()) {
+                    let f = pdf::files_of(&x.src, &x.data).first().cloned().unwrap_or_default();
+                    x.dst = flow::pdf_name(&parent_of(&f), &f, x.data["action"].as_str().unwrap_or(""));
+                }
+                ops::normalize(app, &mut o);
+                let r = ops::execute(app, &t, "", "manual", None, &o)?;
+                let out = app.db.rows("SELECT dst path,data FROM operations WHERE batch_id=?1 AND status='done'", [r.batch])?;
+                Ok(json!({"batch": r.batch, "ok": r.ok, "errors": r.errors, "files": out}))
+            })
+        }
+        "saved_add" => {
+            let i = app.db.insert("INSERT INTO saved(kind,name,data,created) VALUES(?1,?2,?3,?4)", params![s("kind"), cut(&s("name"), 80), a["data"].to_string(), now()])?;
+            app.emit("saved", json!({}));
+            Ok(json!({"id": i}))
+        }
+        "saved_delete" => {
+            app.db.exec("DELETE FROM saved WHERE id=?1", [id()?])?;
+            app.emit("saved", json!({}));
+            ok
+        }
+        // משימות, סיכום, ציר זמן ומפת גודל
+        "tasks" => Ok(json!(tasks::list(app, a["project"].as_i64())?)),
+        "task_save" => Ok(json!({"id": tasks::save(app, oid, a)?})),
+        "task_done" => tasks::done(app, id()?, a["on"] != false).map(|_| json!({})),
+        "task_delete" => {
+            app.db.exec("DELETE FROM tasks WHERE id=?1", [id()?])?;
+            app.emit("tasks", json!({}));
+            ok
+        }
+        "project_summary" => {
+            let i = id()?;
+            bg(app, "summary", move |app| tasks::summary(app, i))
+        }
+        "timeline" => Ok(json!(tasks::timeline(app, id()?, a["days"].as_i64().unwrap_or(90))?)),
+        "size_map" => tasks::size_map(app, &s("path")),
+        // גיבויים
+        "backups" => Ok(json!(backup::list(app)?)),
+        "backup_run" => {
+            let (src, dst, pass, enc) = (search::resolve_folder(app, &s("source")), search::resolve_folder(app, &s("dest")), s("password"), a["encrypted"] == true);
+            let o = ops::Op { data: json!({"name": name_of(&src), "encrypted": enc}), ..ops::Op::new("backup", &src, &dst, "גיבוי מצטבר") };
+            if let Some(e) = ops::check(app, &o) {
+                return Err(e);
+            }
+            bg(app, "backup", move |app| {
+                if enc && !pass.is_empty() {
+                    backup::setup(app, &src, &dst, &pass)?;
+                }
+                let r = ops::execute(app, &format!("גיבוי {}", name_of(&src)), "", "manual", None, &[o])?;
+                match r.errors.first() {
+                    Some(e) => Err(e.clone()),
+                    None => Ok(app.db.row("SELECT message,status FROM backups WHERE source=?1 AND dest=?2", [&src, &dst])?.unwrap_or_default()),
+                }
+            })
+        }
+        "backup_open" => backup::open(app, &clean_path(&s("path")), &s("password")).map(|_| json!({})),
+        "backup_browse" => backup::browse(app, id()?, &s("path"), &s("q")),
+        "backup_versions" => Ok(json!(backup::versions(app, id()?, &s("rel"))?)),
+        "backup_restore" => {
+            let to = if s("to").is_empty() { String::new() } else { search::resolve_folder(app, &s("to")) };
+            let o = backup::restore(app, id()?, a["items"].as_array().map(|x| x.as_slice()).unwrap_or(&[]), &to)?;
+            let i = ops::propose(app, "שחזור מגיבוי", if to.is_empty() { "למקום המקורי" } else { "לתיקייה שנבחרה" }, "manual", None, None, o)?;
+            ops::plan(app, i)
+        }
+        "backup_forget" => backup::forget(app, id()?).map(|_| json!({})),
+        // אבטחה
+        "unlock" => ok,
+        "lock_now" => {
+            safe::lock_now(app);
+            ok
+        }
+        "lock_set" => safe::set_lock(app, &s("old"), &s("password")).map(|_| json!({})),
+        "sensitive" => safe::list(app),
+        "sensitive_scan" => bg(app, "sensitive", |app| safe::scan(app)),
+        "private" => safe::set_private(app, &paths(), a["on"] != false).map(|_| json!({})),
+        "sensitive_ignore" => {
+            for p in paths() {
+                app.db.exec("UPDATE sensitive SET ignored=?1 WHERE file_id IN (SELECT id FROM files WHERE path=?2)", params![a["on"] != false, p])?;
+            }
+            ok
+        }
+        // עדכון
+        "update_check" => bg(app, "update_check", |app| update::check(app)),
+        "update_get" => bg(app, "update", |app| update::download(app).map(|p| json!({"path": p}))),
+        "update_install" => {
+            // רק קובץ שהורד ואומת כאן
+            let p = clean_path(&s("path"));
+            if !is_within(&p, &app.data.join("updates").to_string_lossy()) || ext_of(&p) != "exe" {
+                return Err("קובץ ההתקנה אינו מוכר".into());
+            }
+            sh.install(&p, a["silent"] == true).map(|_| json!({}))
+        }
+        "inbox" => Ok(json!(std::mem::take(&mut *app.inbox.lock().unwrap()))),
+        "quick_close" => {
+            sh.quick(a["main"] == true);
+            if a["go"].is_string() {
+                app.inbox.lock().unwrap().push(json!({"verb": "go", "hash": a["go"]}));
+                app.emit("do", json!({}));
+            }
+            ok
+        }
         "ai_log_clear" => app.db.exec("DELETE FROM ai_log", []).map(|_| json!({})),
         _ => Err(format!("פקודה לא מוכרת: {c}")),
     }
 }
 
 /// שמירת דוח לתיקיית המסמכים, לפי לחיצה של המשתמש.
-fn save_report(app: &Arc<App>, title: &str, out: &[Value], csv: bool) -> R<Value> {
+fn save_report(app: &Arc<App>, title: &str, out: &[Value], format: &str) -> R<Value> {
+    let (ext, data) = match format {
+        "xlsx" => ("xlsx", json!({"b64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sheet::xlsx(out)?)})),
+        "csv" => ("csv", json!({"text": reports::export(title, out, true)})),
+        _ => ("html", json!({"text": reports::export(title, out, false)})),
+    };
+    save_file(app, &format!("שמירת דוח: {title}"), title, ext, data)
+}
+fn save_file(app: &Arc<App>, what: &str, title: &str, ext: &str, data: Value) -> R<Value> {
     let base = app.known_folders().into_iter().find(|k| k.0 == "documents").map(|k| k.2).ok_or("תיקיית המסמכים לא נמצאה")?;
-    let d = join(&base, &format!("דוחות סדרנא/{} {}.{}", safe_name(title), day_key(now()), if csv { "csv" } else { "html" }));
-    let o = ops::execute(app, &format!("שמירת דוח: {title}"), "", "manual", None, &[ops::Op { data: json!({"text": reports::export(title, out, csv)}), ..ops::Op::new("write", "", &d, "") }])?;
+    let d = join(&base, &format!("דוחות סדרנא/{} {}.{ext}", safe_name(title), day_key(now())));
+    let o = ops::execute(app, what, "", "manual", None, &[ops::Op { data, ..ops::Op::new("write", "", &d, "") }])?;
     if let Some(e) = o.errors.first() {
         return Err(e.clone());
     }

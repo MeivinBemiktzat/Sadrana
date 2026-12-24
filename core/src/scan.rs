@@ -120,7 +120,7 @@ pub fn change(c: &Connection, kind: &str, path: &str, old: Option<&str>, id: i64
 
 pub fn delete_rows(c: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
     for id in ids {
-        for s in ["DELETE FROM fts WHERE rowid=?1", "DELETE FROM embeds WHERE file_id=?1", "DELETE FROM edges WHERE a=?1", "DELETE FROM edges WHERE b=?1", "DELETE FROM files WHERE id=?1"] {
+        for s in ["DELETE FROM fts WHERE rowid=?1", "DELETE FROM embeds WHERE file_id=?1", "DELETE FROM extra WHERE file_id=?1", "DELETE FROM sensitive WHERE file_id=?1", "DELETE FROM edges WHERE a=?1", "DELETE FROM edges WHERE b=?1", "DELETE FROM files WHERE id=?1"] {
             c.prepare_cached(s)?.execute([id])?;
         }
     }
@@ -362,6 +362,14 @@ pub fn content_one(app: &App, id: i64) -> R<()> {
         Ok(x) => (x, None),
         Err(e) => (Default::default(), Some(e)),
     };
+    let mut x = x;
+    // טקסט שזוהה בתמונה או תומלל נשמר כל עוד הקובץ לא השתנה
+    if let Some(e) = app.db.row("SELECT e.text FROM extra e JOIN files f ON f.id=e.file_id AND f.mtime=e.mtime WHERE e.file_id=?1", [id])? {
+        x.text = format!("{}\n{}", x.text, e["text"].as_str().unwrap_or("")).trim().to_string();
+    }
+    if app.db.get("sensitive_scan").is_some_and(|v| v == true) && s("kind") != "archive" {
+        crate::safe::check_file(app, id, &x.text)?;
+    }
     let mut meta = x.meta;
     if !x.tags.is_empty() {
         meta.insert("colors".into(), json!(x.tags));

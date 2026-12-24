@@ -3,19 +3,27 @@ pub mod agent;
 pub mod ai;
 pub mod api;
 pub mod automations;
+pub mod backup;
 pub mod db;
 pub mod dups;
 pub mod extract;
 pub mod flow;
+pub mod i18n;
 pub mod kinds;
+pub mod media;
 pub mod ops;
+pub mod pdf;
 pub mod projects;
 pub mod reports;
+pub mod safe;
 pub mod scan;
 pub mod script;
 pub mod search;
 pub mod secret;
+pub mod sheet;
+pub mod tasks;
 pub mod text;
+pub mod update;
 pub mod util;
 
 use serde::Serialize;
@@ -37,6 +45,7 @@ pub struct IndexStatus {
     pub total: i64,
 }
 
+pub type Ocr = Box<dyn Fn(&[u8]) -> R<String> + Send + Sync>;
 type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 pub struct Options {
@@ -44,6 +53,7 @@ pub struct Options {
     pub gemini_base: String,
     /// תיקיות מוכרות חלופיות, לבדיקות
     pub folders: Option<Vec<(String, String, String)>>,
+    pub update_url: String,
 }
 
 pub struct App {
@@ -72,6 +82,14 @@ pub struct App {
     wake: Condvar,
     ids: AtomicI64,
     pub notifier: Mutex<Option<Notifier>>,
+    pub update_url: String,
+    /// זיהוי טקסט של מערכת ההפעלה: מקבל תמונת JPEG
+    pub ocr: Mutex<Option<Ocr>>,
+    pub locked: AtomicBool,
+    pub unlock: Mutex<()>,
+    pub drives: Mutex<Option<Vec<String>>>,
+    /// בקשות מהתפריט הימני שממתינות לחלון
+    pub inbox: Mutex<Vec<Value>>,
 }
 
 impl App {
@@ -108,7 +126,14 @@ impl App {
             wake: Condvar::new(),
             ids: AtomicI64::new(now() * 1000),
             notifier: Default::default(),
+            update_url: o.update_url,
+            ocr: Default::default(),
+            locked: false.into(),
+            unlock: Default::default(),
+            drives: Default::default(),
+            inbox: Default::default(),
         });
+        app.locked.store(safe::has_lock(&app), Relaxed);
         let a = app.clone();
         std::thread::Builder::new().name("index".into()).stack_size(8 << 20).spawn(move || scan::worker(a, rx)).es()?;
         Ok(app)
@@ -131,6 +156,9 @@ impl App {
                     automations::tick(&a);
                 }
                 let idle = !a.index.lock().unwrap().running;
+                if n % 10 == 5 {
+                    tasks::tick(&a);
+                }
                 if n % 600 == 45 {
                     let _ = reports::snapshot(&a);
                 }
@@ -159,6 +187,7 @@ impl App {
         });
         let a = self.clone();
         std::thread::spawn(move || loop {
+            update::tick(&a);
             if ai::key(&a).is_some() && now() - a.db.get("models_ts").and_then(|v| v.as_i64()).unwrap_or(0) > 12 * 3600 {
                 let _ = ai::sync_models(&a, false);
             }
@@ -167,6 +196,16 @@ impl App {
                     return;
                 }
                 std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+        // זיהוי טקסט ותמלול בתהליכון נפרד, כדי שלא יעכבו את המתזמן
+        let a = self.clone();
+        std::thread::spawn(move || {
+            while !a.stopping.load(Relaxed) {
+                std::thread::sleep(Duration::from_secs(15));
+                if !a.index.lock().unwrap().running {
+                    media::background(&a);
+                }
             }
         });
     }
@@ -221,11 +260,18 @@ impl App {
         json!({"last": e.0, "events": e.1.iter().filter(|x| x.0 > since).map(|x| json!({"type": x.1, "data": x.2})).collect::<Vec<_>>()})
     }
 
+    pub fn english(&self) -> bool {
+        self.db.get("lang").is_some_and(|v| v == "en")
+    }
     pub fn notify(&self, title: &str, text: &str) {
         self.emit("notice", json!({"title": title, "text": text}));
         if self.db.get("notifications").is_none_or(|v| v != false) {
             if let Some(n) = self.notifier.lock().unwrap().as_ref() {
-                n(title, text);
+                if self.english() {
+                    n(&i18n::en(title), &i18n::en(text));
+                } else {
+                    n(title, text);
+                }
             }
         }
     }

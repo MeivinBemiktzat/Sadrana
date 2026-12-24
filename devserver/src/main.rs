@@ -19,6 +19,14 @@ impl api::Shell for Sh {
     fn autostart(&self, on: Option<bool>) -> R<bool> {
         Ok(on.unwrap_or(false))
     }
+    fn apply(&self, k: &str, v: &serde_json::Value) -> R<()> {
+        println!("apply {k} {v}");
+        Ok(())
+    }
+    fn install(&self, p: &str, silent: bool) -> R<()> {
+        println!("install {p} {silent}");
+        Ok(())
+    }
 }
 
 /// שימוש: sadrana-devserver <תיקיית נתונים> <תיקיית בית לדוגמה> <תיקיית ui/build> [כתובת Gemini חלופית]
@@ -30,6 +38,7 @@ fn main() {
         data: a[1].clone().into(),
         gemini_base: a.get(4).cloned().unwrap_or("https://generativelanguage.googleapis.com".into()),
         folders: Some(f.iter().map(|x| (x.0.into(), x.1.into(), format!("{home}/{}", x.2))).collect()),
+        update_url: std::env::var("SADRANA_UPDATE").unwrap_or(sadrana_core::update::URL.into()),
     })
     .expect("open");
     app.start();
@@ -45,11 +54,19 @@ fn main() {
                 let mut b = vec![];
                 let _ = std::io::Read::read_to_end(r.as_reader(), &mut b);
                 let u = r.url().split('?').next().unwrap_or("/").to_string();
+                // סימולציה של אירועי מעטפת (גרירה, תפריט ימני)
+                if let Some(k) = u.strip_prefix("/dev/") {
+                    let v: serde_json::Value = serde_json::from_slice(&b).unwrap_or_default();
+                    if k == "do" {
+                        app.inbox.lock().unwrap().push(v.clone());
+                    }
+                    app.emit(k, v);
+                }
                 let (st, mime, body) = if u.starts_with("/api/") || u.starts_with("/thumb/") {
                     let x = api::handle(&app, &Sh, &u, &b);
                     (x.status, x.mime, x.body)
                 } else {
-                    let f = if u == "/" { "index.html".to_string() } else { u.trim_start_matches('/').replace("..", "") };
+                    let f = if u == "/" || u == "/quick" { "index.html".to_string() } else { u.trim_start_matches('/').replace("..", "") };
                     match std::fs::read(format!("{ui}/{f}")) {
                         Ok(d) => (200, sadrana_core::kinds::mime_of(f.rsplit('.').next().unwrap_or("")).to_string(), d),
                         Err(_) => (404, "text/plain".into(), vec![]),

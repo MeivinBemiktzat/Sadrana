@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Op {
-    /// move | copy | rename | trash | mkdir | write | zip | unzip | backup | tag | assign | create_project | create_automation | create_tool
+    /// move | copy | rename | trash | mkdir | write | zip | unzip | backup | append | restore | pdf | convert | tag | assign | create_project | create_automation | create_tool
     pub op: String,
     pub src: String,
     pub dst: String,
@@ -59,8 +59,8 @@ pub fn protected(app: &App, p: &str) -> Option<String> {
 
 /// בדיקת תקינות מראש; מחזירה את הבעיה, אם יש.
 pub fn check(app: &App, o: &Op) -> Option<String> {
-    let needs_src = matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "backup" | "tag");
-    let needs_dst = matches!(o.op.as_str(), "move" | "copy" | "rename" | "mkdir" | "write" | "zip" | "unzip" | "backup");
+    let needs_src = matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "backup" | "tag" | "convert" | "restore");
+    let needs_dst = matches!(o.op.as_str(), "move" | "copy" | "rename" | "mkdir" | "write" | "append" | "zip" | "unzip" | "backup" | "convert" | "restore" | "pdf");
     let changes_src = matches!(o.op.as_str(), "move" | "rename" | "trash");
     if needs_src && !is_abs(&o.src) {
         return Some("חסר נתיב מקור מלא".into());
@@ -126,12 +126,12 @@ pub fn plan(app: &App, id: i64) -> R<Value> {
         *c.entry(o.op.clone()).or_default() += 1;
         let mut j = serde_json::to_value(o).unwrap_or_default();
         j["i"] = i.into();
-        if o.op == "write" {
-            j["data"] = json!({"bytes": o.data["text"].as_str().map(|t| t.len()).unwrap_or(0)});
+        if matches!(o.op.as_str(), "write" | "append") {
+            j["data"] = json!({"bytes": o.data["text"].as_str().map(|t| t.len()).or(o.data["b64"].as_str().map(|t| t.len() / 4 * 3)).unwrap_or(0)});
         }
         if pending {
             let mut warn = check(app, o);
-            if warn.is_none() && matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "tag") && !created.contains(&path_key(&o.src)) {
+            if warn.is_none() && matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "tag" | "convert" | "pdf") && !o.src.is_empty() && !created.contains(&path_key(&o.src)) {
                 match fs::metadata(&o.src) {
                     Ok(m) => bytes += if m.is_file() { m.len() as i64 } else { 0 },
                     Err(_) => warn = Some("הקובץ כבר אינו במקומו".into()),
@@ -139,6 +139,9 @@ pub fn plan(app: &App, id: i64) -> R<Value> {
             }
             if warn.is_none() && matches!(o.op.as_str(), "move" | "copy" | "rename") && Path::new(&o.dst).exists() {
                 j["note"] = "ביעד קיים קובץ בשם זהה – יישמר בשם נוסף".into();
+            }
+            if o.op == "restore" && Path::new(&o.dst).exists() {
+                j["note"] = "הקובץ הקיים יוחלף, והוא יישמר לשחזור בביטול הפעולה".into();
             }
             created.insert(path_key(&o.dst));
             if let Some(w) = warn {
@@ -319,7 +322,7 @@ fn id_of(app: &App, name: &str, data: &Value) -> R<i64> {
 fn run_one(app: &Arc<App>, batch: i64, oid: i64, o: &Op) -> R<(String, Value)> {
     let nil = Value::Null;
     let exists = |p: &str| fs::symlink_metadata(p).is_ok();
-    if matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "backup" | "tag") && !exists(&o.src) {
+    if matches!(o.op.as_str(), "move" | "copy" | "rename" | "trash" | "unzip" | "backup" | "tag" | "convert" | "restore") && !exists(&o.src) {
         return Err("הקובץ או התיקייה לא נמצאו".into());
     }
     match o.op.as_str() {
@@ -355,8 +358,67 @@ fn run_one(app: &Arc<App>, batch: i64, oid: i64, o: &Op) -> R<(String, Value)> {
             let dst = unique_path(&o.dst);
             app.touch(&[dst.clone()]);
             fs::create_dir_all(parent_of(&dst)).map_err(|e| io_he(&e))?;
-            fs::write(&dst, o.data["text"].as_str().unwrap_or("")).map_err(|e| io_he(&e))?;
+            let b = match o.data["b64"].as_str() {
+                Some(b) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).es()?,
+                None => o.data["text"].as_str().unwrap_or("").as_bytes().to_vec(),
+            };
+            fs::write(&dst, b).map_err(|e| io_he(&e))?;
             Ok((dst, nil))
+        }
+        // הוספת שורות לקובץ CSV מצטבר. הביטול מחזיר את האורך הקודם
+        "append" => {
+            use std::io::Write;
+            app.touch(&[o.dst.clone()]);
+            fs::create_dir_all(parent_of(&o.dst)).map_err(|e| io_he(&e))?;
+            let was = fs::metadata(&o.dst).map(|m| m.len()).unwrap_or(0);
+            let mut f = fs::File::options().create(true).append(true).open(&o.dst).map_err(|e| if was > 0 { format!("{} ייתכן שהקובץ פתוח ב-Excel", io_he(&e)) } else { io_he(&e) })?;
+            let t = o.data["text"].as_str().unwrap_or("");
+            let head = o.data["head"].as_str().unwrap_or("");
+            let all = if was == 0 { format!("\u{FEFF}{head}{t}") } else { t.to_string() };
+            f.write_all(all.as_bytes()).map_err(|e| io_he(&e))?;
+            Ok((o.dst.clone(), json!({"was": was, "added": all.len()})))
+        }
+        "pdf" => {
+            let dst = unique_path(&if o.data["action"] == "split" || ext_of(&o.dst) == "pdf" { o.dst.clone() } else { format!("{}.pdf", o.dst) });
+            for f in crate::pdf::files_of(&o.src, &o.data) {
+                if !exists(&f) {
+                    return Err(format!("{}: הקובץ לא נמצא", name_of(&f)));
+                }
+            }
+            app.touch(&[dst.clone()]);
+            fs::create_dir_all(parent_of(&dst)).map_err(|e| io_he(&e))?;
+            let r = std::panic::catch_unwind(|| crate::pdf::run(&o.src, &dst, &o.data)).unwrap_or_else(|_| Err("מבנה ה-PDF אינו נתמך".into()));
+            if r.is_err() {
+                let _ = if Path::new(&dst).is_dir() { fs::remove_dir_all(&dst) } else { fs::remove_file(&dst) };
+            }
+            Ok((dst, r?))
+        }
+        "convert" => {
+            let dst = unique_path(&o.dst);
+            app.touch(&[dst.clone()]);
+            fs::create_dir_all(parent_of(&dst)).map_err(|e| io_he(&e))?;
+            let r = convert(&o.src, &dst, &o.data);
+            if r.is_err() {
+                let _ = fs::remove_file(&dst);
+            }
+            Ok((dst, r?))
+        }
+        "restore" => {
+            app.touch(&[o.dst.clone()]);
+            fs::create_dir_all(parent_of(&o.dst)).map_err(|e| io_he(&e))?;
+            let tmp = join(&parent_of(&o.dst), &format!("~{oid}.sadrana.tmp"));
+            if let Err(e) = crate::backup::produce(app, o, &tmp) {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+            let old = if exists(&o.dst) { Some(to_vault(app, batch, oid, &o.dst)?) } else { None };
+            if let Err(e) = mv(&tmp, &o.dst) {
+                if let Some(v) = &old {
+                    let _ = mv(v, &o.dst);
+                }
+                return Err(e);
+            }
+            Ok((o.dst.clone(), json!({"replaced": old})))
         }
         "zip" => {
             let dst = unique_path(&if ext_of(&o.dst) == "zip" { o.dst.clone() } else { format!("{}.zip", o.dst) });
@@ -382,7 +444,8 @@ fn run_one(app: &Arc<App>, batch: i64, oid: i64, o: &Op) -> R<(String, Value)> {
             Ok((dst, json!({"entries": r?})))
         }
         "backup" => {
-            let r = backup(app, &o.src, &o.dst, o.data["name"].as_str());
+            let n = o.data["name"].as_str();
+            let r = if o.data["encrypted"] == true { crate::backup::run(app, &o.src, &o.dst, n) } else { backup(app, &o.src, &o.dst, n) };
             Ok((o.dst.clone(), r?))
         }
         "tag" => {
@@ -490,6 +553,31 @@ fn unzip(src: &str, dst: &str) -> R<usize> {
     Ok(n)
 }
 
+/// המרת תמונה לפורמט אחר ושינוי גודל. המקור אינו משתנה.
+fn convert(src: &str, dst: &str, d: &Value) -> R<Value> {
+    let side = d["side"].as_u64().or_else(|| d["side"].as_str().and_then(|s| s.parse().ok())).unwrap_or(0) as u32;
+    let q = d["quality"].as_u64().or_else(|| d["quality"].as_str().and_then(|s| s.parse().ok())).unwrap_or(88).clamp(20, 100) as u8;
+    let ext = ext_of(dst);
+    if ext == "pdf" {
+        return crate::pdf::run(src, dst, &json!({"action": "images"}));
+    }
+    let mut img = crate::extract::open_upright(src)?;
+    if side > 0 && img.width().max(img.height()) > side {
+        img = img.resize(side, side, image::imageops::FilterType::Lanczos3);
+    }
+    let bad = |_| "ההמרה נכשלה".to_string();
+    match ext.as_str() {
+        "jpg" | "jpeg" => {
+            let f = std::io::BufWriter::new(fs::File::create(dst).map_err(|e| io_he(&e))?);
+            image::codecs::jpeg::JpegEncoder::new_with_quality(f, q).encode_image(&crate::extract::on_white(&img)).map_err(bad)?;
+        }
+        "png" | "webp" | "gif" => image::DynamicImage::ImageRgba8(img.to_rgba8()).save(dst).map_err(bad)?,
+        "bmp" => crate::extract::on_white(&img).save(dst).map_err(bad)?,
+        _ => return Err("אפשר להמיר ל-JPG, PNG, WebP, GIF, BMP או PDF".into()),
+    }
+    Ok(json!({"width": img.width(), "height": img.height()}))
+}
+
 /// גיבוי מצטבר: מעתיק רק מה שהשתנה, ושומר גרסה קודמת של כל קובץ שהוחלף.
 pub fn backup(app: &App, src: &str, dst: &str, name: Option<&str>) -> R<Value> {
     let nm = name.map(String::from).unwrap_or_else(|| name_of(src));
@@ -591,7 +679,31 @@ fn undo_one(app: &Arc<App>, o: &Value) -> R<Vec<String>> {
             }
             Ok(vec![src])
         }
-        "copy" | "write" | "zip" | "unzip" => {
+        "append" => {
+            let (was, added) = (data["was"].as_u64().unwrap_or(0), data["added"].as_u64().unwrap_or(0));
+            if fs::metadata(&dst).map(|m| m.len()).map_err(|e| io_he(&e))? != was + added {
+                return Err("הקובץ השתנה מאז, ולכן השורות לא הוסרו".into());
+            }
+            app.touch(&[dst.clone()]);
+            if was == 0 {
+                to_vault(app, batch, id, &dst)?;
+            } else {
+                fs::File::options().write(true).open(&dst).and_then(|f| f.set_len(was)).map_err(|e| io_he(&e))?;
+            }
+            Ok(vec![dst])
+        }
+        "restore" => {
+            app.touch(&[dst.clone()]);
+            // קודם מפנים את הקובץ המשוחזר, ואז מחזירים את זה שהוחלף
+            if fs::symlink_metadata(&dst).is_ok() {
+                mv(&dst, &join(&vault_dir(app, &dst), &format!("{batch}/{id}-undone/{}", name_of(&dst))))?;
+            }
+            if let Some(v) = data["replaced"].as_str() {
+                mv(v, &dst)?;
+            }
+            Ok(vec![dst])
+        }
+        "copy" | "write" | "zip" | "unzip" | "pdf" | "convert" => {
             if fs::symlink_metadata(&dst).is_ok() {
                 app.touch(&[dst.clone()]);
                 to_vault(app, batch, id, &dst)?;

@@ -48,7 +48,7 @@ fn he_error(status: u16, code: &str, raw: &str) -> String {
     }
 }
 
-fn agent(local: bool) -> R<&'static ureq::Agent> {
+pub fn agent(local: bool) -> R<&'static ureq::Agent> {
     static A: std::sync::OnceLock<Option<ureq::Agent>> = std::sync::OnceLock::new();
     A.get_or_init(|| {
         // מאגר התעודות של Windows – תומך גם ברשתות עם תעודת סינון מקומית
@@ -90,6 +90,77 @@ fn http_in(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>,
             Err(AiErr::local(if to { "Gemini לא השיב בזמן. נסו שוב. אם זה חוזר, ייתכן שסינון האינטרנט אינו מאפשר גישה לכתובת generativelanguage.googleapis.com" } else { "אין חיבור לשירות Gemini. בדקו את החיבור לאינטרנט – הפעולות המקומיות ממשיכות לעבוד" }, if to { "timeout" } else { "offline" }))
         }
     }
+}
+
+/// העלאה זמנית של קובץ גדול. מחזיר שם וכתובת.
+pub fn upload(app: &App, b: &[u8], mime: &str) -> R<(String, String)> {
+    let k = key(app).ok_or("כדי להשתמש ב-AI יש להזין מפתח API במסך ההגדרות")?;
+    limit_ok(app)?;
+    let a = agent(app.gemini_base.starts_with("http://127.0.0.1"))?;
+    let fail = |e: ureq::Error| match e {
+        ureq::Error::Status(s, r) => he_error(s, "", r.into_json::<Value>().unwrap_or_default()["error"]["message"].as_str().unwrap_or("")),
+        _ => "העלאת הקובץ ל-Gemini נכשלה. בדקו את החיבור לאינטרנט".to_string(),
+    };
+    let r = a.post(&format!("{}/upload/v1beta/files", app.gemini_base)).set("x-goog-api-key", &k).set("X-Goog-Upload-Protocol", "resumable").set("X-Goog-Upload-Command", "start").set("X-Goog-Upload-Header-Content-Length", &b.len().to_string()).set("X-Goog-Upload-Header-Content-Type", mime).timeout(Duration::from_secs(40)).send_json(json!({"file": {"display_name": "file"}})).map_err(fail)?;
+    let u = r.header("x-goog-upload-url").ok_or("Gemini לא אישר את העלאת הקובץ")?.to_string();
+    let v: Value = a.post(&u).set("X-Goog-Upload-Offset", "0").set("X-Goog-Upload-Command", "upload, finalize").timeout(Duration::from_secs(1800)).send_bytes(b).map_err(fail)?.into_json().map_err(|_| "העלאת הקובץ ל-Gemini נכשלה".to_string())?;
+    let (name, uri) = (v["file"]["name"].as_str().unwrap_or("").to_string(), v["file"]["uri"].as_str().unwrap_or("").to_string());
+    if uri.is_empty() || !name.starts_with("files/") {
+        return Err("העלאת הקובץ ל-Gemini נכשלה".into());
+    }
+    // המתנה לסיום העיבוד אצל Google
+    let mut st = v["file"]["state"].as_str().unwrap_or("").to_string();
+    for _ in 0..60 {
+        if st != "PROCESSING" {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        st = http(app, &k, "GET", &name, None)?["state"].as_str().unwrap_or("").into();
+    }
+    if st == "FAILED" || st == "PROCESSING" {
+        delete_upload(app, &name);
+        return Err("Gemini לא הצליח לעבד את הקובץ".into());
+    }
+    Ok((name, uri))
+}
+pub fn delete_upload(app: &App, name: &str) {
+    if let Some(k) = key(app) {
+        let _ = http(app, &k, "DELETE", name, None);
+    }
+}
+/// תקלה זמנית (רשת, עומס, מכסה) ולא בעיה בקובץ עצמו.
+pub fn transient(e: &str) -> bool {
+    ["אין חיבור", "לא השיב", "עמוס", "מכסת", "חוסמת", "המאובטח", "העלאת", "מגבלת", "מפתח", "מודל"].iter().any(|x| e.contains(x))
+}
+
+/// שימוש ומגבלות, בטוקנים.
+pub fn usage(app: &App) -> Value {
+    let sum = |from: i64| app.db.one::<i64>("SELECT coalesce(sum(tokens_in+tokens_out),0) FROM ai_log WHERE ts>=?1", [from]).unwrap_or(0);
+    let l = local(now());
+    let at = |d: chrono::NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).earliest()).map(|d| d.timestamp()).unwrap_or(0);
+    let d = l.date_naive();
+    let lim = |k: &str| app.db.get(k).and_then(|v| v.as_i64()).filter(|v| *v > 0);
+    json!({"day": sum(at(d)), "month": sum(at(chrono::Datelike::with_day(&d, 1).unwrap_or(d))), "limit_day": lim("limit_day"), "limit_month": lim("limit_month")})
+}
+fn limit_ok(app: &App) -> Result<(), AiErr> {
+    if app.db.get("limit_day").is_none() && app.db.get("limit_month").is_none() {
+        return Ok(());
+    }
+    let u = usage(app);
+    for (k, he) in [("day", "היומית"), ("month", "החודשית")] {
+        let (n, Some(l)) = (u[k].as_i64().unwrap_or(0), u[format!("limit_{k}")].as_i64()) else { continue };
+        if n >= l {
+            return Err(AiErr::local(&format!("הגעתם למגבלת השימוש {he} שהגדרתם ({l} טוקנים). אפשר לשנות אותה בהגדרות, בלשונית הבינה"), "limit"));
+        }
+        let tag = format!("{k}:{}", if k == "day" { day_key(now()) } else { day_key(now())[..7].to_string() });
+        if n * 10 >= l * 8 && app.db.get("limit_warned").is_none_or(|v| v[k] != tag.as_str()) {
+            let mut w = app.db.get("limit_warned").unwrap_or(json!({}));
+            w[k] = tag.into();
+            let _ = app.db.set("limit_warned", &w);
+            app.notify("שימוש ב-Gemini", &format!("נוצלו {}% מהמגבלה {he} שהגדרתם", n * 100 / l));
+        }
+    }
+    Ok(())
 }
 
 /// דף אינטרנט במקום תשובת API: רשת או תוכנת סינון חוסמת את השירות.
@@ -326,6 +397,7 @@ fn log(app: &App, purpose: &str, model: &str, v: &Value, t: Instant, err: Option
 pub fn interact(app: &App, purpose: &str, mut body: Value, shared: &[String]) -> Result<Value, AiErr> {
     let k = key(app).ok_or_else(|| AiErr::local("כדי להשתמש ב-AI יש להזין מפתח API במסך ההגדרות", "no_key"))?;
     let m = model(app).ok_or_else(|| AiErr::local("לא נבחר מודל. יש לבחור מודל במסך ההגדרות", "no_model"))?;
+    limit_ok(app)?;
     body["model"] = m.clone().into();
     body["store"] = false.into();
     let bytes = body.to_string().len();
@@ -376,7 +448,7 @@ pub fn ask_text(app: &App, purpose: &str, system: &str, input: Value, shared: &[
 
 /// קבצים בתיקיות פרטיות אינם נחשפים ל-AI כלל – לא שם ולא תוכן.
 pub fn private(app: &App, path: &str) -> bool {
-    app.setting_list("ai_private").iter().any(|p| is_within(path, p))
+    app.setting_list("ai_private").iter().any(|p| is_within(path, p)) || app.db.one::<i64>("SELECT count(*) FROM files f JOIN sensitive s ON s.file_id=f.id WHERE f.path=?1 AND s.private=1", [path]).unwrap_or(0) > 0
 }
 pub fn content_allowed(app: &App) -> bool {
     app.db.get("ai_content").is_none_or(|v| v != false)

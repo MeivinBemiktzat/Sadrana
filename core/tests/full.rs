@@ -74,7 +74,7 @@ fn setup(name: &str, m: Option<Mock>) -> T {
         fs::create_dir_all(&x.2).unwrap();
     }
     let (url, reqs) = mock(m.unwrap_or(Box::new(|_| text("OK"))));
-    let app = App::open(Options { data: root.join("data"), gemini_base: url, folders: Some(f) }).unwrap();
+    let app = App::open(Options { data: root.join("data"), gemini_base: url, folders: Some(f), update_url: String::new() }).unwrap();
     T { app, home, reqs }
 }
 impl T {

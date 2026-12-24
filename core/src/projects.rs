@@ -47,6 +47,8 @@ pub fn detail(app: &App, id: i64) -> R<Value> {
     p["changes"] = app.db.rows("SELECT c.ts,c.kind,c.path,c.old_path FROM changes c JOIN files f ON f.id=c.file_id WHERE f.project_id=?1 ORDER BY c.id DESC LIMIT 30", [id])?.into();
     p["topics"] = json!(topics(app, "WHERE project_id=?1", id, 14)?);
     p["missing"] = missing(app, id)?;
+    p["summary"] = app.db.get(&format!("project_summary_{id}")).unwrap_or(Value::Null);
+    p["tasks"] = crate::tasks::list(app, Some(id))?.into();
     Ok(p)
 }
 
@@ -144,6 +146,8 @@ pub fn delete(app: &App, id: i64) -> R<()> {
     app.db.tx(|c| {
         c.execute("UPDATE files SET project_id=NULL,project_src=NULL,project_conf=NULL,project_reason=NULL WHERE project_id=?1", [id])?;
         c.execute("DELETE FROM projects WHERE id=?1", [id])?;
+        c.execute("DELETE FROM settings WHERE key=?1", [format!("project_summary_{id}")])?;
+        c.execute("UPDATE tasks SET project_id=NULL WHERE project_id=?1", [id])?;
         Ok(())
     })
 }

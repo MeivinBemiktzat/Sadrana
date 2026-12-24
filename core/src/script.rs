@@ -10,7 +10,7 @@ const PRELUDE: &str = r#"
 const sadrana = (() => {
   const call = (n, ...a) => { const r = JSON.parse(__call(n, JSON.stringify(a))); if (r.e) throw new Error(r.e); return r.v; };
   const o = { inputs: {}, items: [] };
-  for (const n of ['files','read','move','copy','rename','trash','tag','assign','zip','write','mkdir','report','print','notify','ai','projects','folders','duplicates','log'])
+  for (const n of ['files','read','move','copy','rename','trash','tag','assign','zip','write','mkdir','report','print','notify','ai','pdf','convert','projects','folders','duplicates','log'])
     o[n] = (...a) => call(n, ...a);
   return o;
 })();
@@ -51,6 +51,16 @@ fn dispatch(r: &mut Run, name: &str, a: &Value) -> R<Value> {
         "tag" => op(r, Op { data: json!({"tags": if a[1].is_array() { a[1].clone() } else { json!([a[1]]) }}), ..Op::new("tag", &s(a, 0), "", "") }),
         "assign" => op(r, Op::new("assign", &s(a, 0), &s(a, 1), &s(a, 2))),
         "zip" => op(r, Op { data: json!({"files": a[0]}), ..Op::new("zip", "", &s(a, 1), "") }),
+        // sadrana.pdf(files, dst, {action, pages, degrees, quality})
+        "pdf" => {
+            let mut d = a[2].as_object().cloned().unwrap_or_default();
+            d.insert("files".into(), if a[0].is_array() { a[0].clone() } else { json!([a[0]]) });
+            if crate::pdf::title(d.get("action").and_then(|x| x.as_str()).unwrap_or("")).is_empty() {
+                return Err("sadrana.pdf: action חייב להיות merge, split, extract, remove, rotate, compress או images".into());
+            }
+            op(r, Op { data: d.into(), ..Op::new("pdf", "", &s(a, 1), "") })
+        }
+        "convert" => op(r, Op { data: a[2].clone(), ..Op::new("convert", &s(a, 0), &s(a, 1), "") }),
         "write" => op(r, Op { data: json!({"text": s(a, 1)}), ..Op::new("write", "", &s(a, 0), "") }),
         "report" => {
             let rows: Vec<Value> = a[2].as_array().cloned().unwrap_or_default().into_iter().map(|x| if x.is_array() { x } else { json!([x]) }).collect();

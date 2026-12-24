@@ -50,13 +50,18 @@ pub const STEPS: &[(&str, &str)] = &[
     ("tag", "תיוג: tags[]"),
     ("assign", "שיוך לפרויקט: project (ריק = הפרויקט שזוהה)"),
     ("zip", "כיווץ הקבצים: dest (נתיב קובץ)"),
-    ("backup", "גיבוי מצטבר: source, dest"),
+    ("read_text", "קריאת טקסט מתמונות, PDF סרוק והקלטות, כדי שהשלבים הבאים יכירו את התוכן"),
+    ("ai_rename", "שינוי שם לפי תוכן הקובץ: style (הנחיה, רשות)"),
+    ("extract", "חילוץ נתונים ממסמכים לטבלה: fields[] (למשל סכום, תאריך, ספק), append_to (נתיב קובץ CSV מצטבר, רשות). כל שדה זמין אחר כך בתבניות לפי שמו"),
+    ("convert", "המרת תמונות: format (jpg/png/webp/bmp/gif/pdf), side (הצלע הארוכה בפיקסלים, רשות), dest (תיקייה, רשות)"),
+    ("pdf", "כלי PDF: action (merge/split/extract/remove/rotate/compress/images), pages, degrees, quality (small/normal), dest (תיקייה, רשות)"),
+    ("backup", "גיבוי מצטבר: source, dest, encrypted (true רק אם המשתמש כבר הגדיר לגיבוי הזה סיסמה)"),
     ("duplicates", "איתור כפילויות: folder, action(report/trash)"),
     ("versions", "איתור גרסאות של אותו קובץ: folder"),
     ("missing", "בדיקת קבצים חסרים בפרויקט: project"),
     ("gaps", "איתור מספרים חסרים ברצף: group (תבנית), number (שדה, למשל track)"),
     ("stats", "דוח מצב כללי של המחשב"),
-    ("report", "טבלת הקבצים שנבחרו: title, columns[], group, save_to (תיקייה), format(html/csv)"),
+    ("report", "טבלת הקבצים שנבחרו: title, columns[], group, save_to (תיקייה), format(html/csv/xlsx)"),
     ("notify", "הודעה למשתמש: message"),
     ("script", "קוד JavaScript: code"),
 ];
@@ -350,6 +355,14 @@ impl Run {
                 p.remove("type");
                 let mut q: search::Query = serde_json::from_value(query_json(&app, &Value::Object(p))?).map_err(|e| format!("שלב המקור אינו תקין: {e}"))?;
                 q.limit.get_or_insert(5000);
+                // תיקייה שאינה מאונדקסת, למשל בכונן חיצוני: קריאה ישירה מהדיסק
+                if let Some(d) = q.folder.clone().map(|d| search::resolve_folder(&app, &d)).filter(|d| is_abs(d) && crate::scan::root_of(&app, d).is_none()) {
+                    for r in walk(&app, &d, &q)? {
+                        self.push(r);
+                    }
+                    self.note(None, format!("נבחרו {} קבצים מתוך {d}", self.items.len() - n), "info");
+                    return Ok(());
+                }
                 for r in search::search(&app, &q)?["items"].as_array().cloned().unwrap_or_default() {
                     if r["partial"] != true {
                         self.push(r);
@@ -454,12 +467,93 @@ impl Run {
                     self.ops.push(Op { op: "zip".into(), dst: d, reason: format!("{n} קבצים"), data: json!({"files": files}), ..Default::default() });
                 }
             }
+            "read_text" => {
+                let p: Vec<String> = self.items.iter().filter(|i| matches!(i.row["kind"].as_str(), Some("image" | "audio")) || (i.row["ext"] == "pdf" && self.body(&i.orig).trim().len() < 20)).map(|i| i.orig.clone()).take(300).collect();
+                // קובץ שכבר נקרא ולא השתנה אינו נקרא שוב
+                let p: Vec<String> = p.into_iter().filter(|x| app.db.one::<i64>("SELECT count(*) FROM extra e JOIN files f ON f.id=e.file_id AND f.mtime=e.mtime WHERE f.path=?1 AND e.text<>''", [x]).unwrap_or(0) == 0).collect();
+                if !p.is_empty() {
+                    let r = crate::media::read_text(&app, &p)?;
+                    self.note(None, format!("נקרא טקסט מ־{} קבצים", arr(&r["items"]).len()), "ai");
+                    for e in arr(&r["errors"]) {
+                        self.note(e["path"].as_str(), st(&e["error"]), "warn");
+                    }
+                }
+            }
+            "ai_rename" => {
+                let p: Vec<String> = self.items.iter().map(|i| i.orig.clone()).collect();
+                for (path, name, why) in crate::media::smart_names(&app, &p, &st(&s["style"]))? {
+                    if let Some(i) = self.items.iter().position(|i| i.orig == path) {
+                        self.items[i].why.push(why);
+                        let to = join(&parent_of(&self.items[i].path), &name);
+                        self.act(i, "rename", to, Value::Null);
+                    }
+                }
+            }
+            "extract" => {
+                let f: Vec<String> = arr(&s["fields"]).iter().map(st).collect();
+                let p: Vec<String> = self.items.iter().map(|i| i.orig.clone()).collect();
+                if !p.is_empty() {
+                    let mut rows = vec![];
+                    for (path, v) in crate::media::table(&app, &p, &f, "")? {
+                        if let Some(i) = self.items.iter_mut().find(|i| i.orig == path) {
+                            for (k, x) in f.iter().zip(&v) {
+                                if x != "" {
+                                    i.vars.insert(k.clone(), x.clone());
+                                }
+                            }
+                        }
+                        let mut r = vec![Value::from(name_of(&path))];
+                        r.extend(v);
+                        rows.push(Value::Array(r));
+                    }
+                    let mut head = vec!["קובץ".to_string()];
+                    head.extend(f);
+                    let to = st(&s["append_to"]);
+                    if !to.is_empty() {
+                        let to = search::resolve_folder(&app, &to);
+                        let to = if ext_of(&to) == "csv" { to } else { join(&to, &format!("{}.csv", safe_name(&self.title))) };
+                        let line = |r: &Value| crate::reports::csv_row(r);
+                        self.ops.push(Op { data: json!({"head": line(&json!(head)), "text": rows.iter().map(line).collect::<String>()}), ..Op::new("append", "", &to, &format!("{} שורות", rows.len())) });
+                    }
+                    self.table(&Some(st(&s["title"])).filter(|t| !t.is_empty()).unwrap_or("נתונים שחולצו".into()), json!(head), rows);
+                }
+            }
+            "convert" => {
+                let f = st(&s["format"]).trim_start_matches('.').to_lowercase();
+                for i in 0..n {
+                    if self.items[i].row["kind"] != "image" {
+                        continue;
+                    }
+                    let p = self.items[i].path.clone();
+                    let d = if st(&s["dest"]).is_empty() { parent_of(&p) } else { self.dest_dir(&st(&s["dest"]), &self.items[i])? };
+                    let to = join(&d, &format!("{}.{f}", stem_of(&name_of(&p))));
+                    self.ops.push(Op { data: json!({"side": s["side"], "quality": s["quality"]}), ..Op::new("convert", &p, &to, &self.items[i].why.join(" · ")) });
+                }
+            }
+            "pdf" => {
+                let a = st(&s["action"]);
+                let want = if a == "images" { "image" } else { "pdf" };
+                let p: Vec<String> = self.items.iter().filter(|i| i.row["ext"] == "pdf" && want == "pdf" || i.row["kind"] == "image" && want == "image").map(|i| i.path.clone()).collect();
+                let dir = |r: &Run, p: &str| -> R<String> { if st(&s["dest"]).is_empty() { Ok(parent_of(p)) } else { let i = r.items.iter().find(|i| i.path == p).unwrap(); r.dest_dir(&st(&s["dest"]), i) } };
+                let data = |files: &[String]| json!({"action": a, "pages": s["pages"], "degrees": s["degrees"], "quality": s["quality"], "files": files});
+                if a == "merge" || a == "images" {
+                    if p.len() > (a == "merge") as usize {
+                        let to = join(&dir(self, &p[0])?, &format!("{} {}.pdf", safe_name(&self.title), day_key(now())));
+                        self.ops.push(Op { data: data(&p), ..Op::new("pdf", "", &to, &format!("{} קבצים", p.len())) });
+                    }
+                } else {
+                    for x in p {
+                        let to = pdf_name(&dir(self, &x)?, &x, &a);
+                        self.ops.push(Op { data: data(&[]), ..Op::new("pdf", &x, &to, crate::pdf::title(&a)) });
+                    }
+                }
+            }
             "backup" => {
                 let (a, b) = (search::resolve_folder(&app, &st(&s["source"])), search::resolve_folder(&app, &st(&s["dest"])));
                 if !is_abs(&a) || !is_abs(&b) {
                     return Err("לשלב הגיבוי דרושים מקור ויעד מלאים".into());
                 }
-                self.ops.push(Op { data: json!({"name": self.title}), ..Op::new("backup", &a, &b, "גיבוי מצטבר") });
+                self.ops.push(Op { data: json!({"name": self.title, "encrypted": s["encrypted"] == true || crate::backup::encrypted(&app, &a, &b)}), ..Op::new("backup", &a, &b, "גיבוי מצטבר") });
             }
             "duplicates" => {
                 dups::find(&app)?;
@@ -547,10 +641,10 @@ impl Run {
                 self.table(&title, json!(head), rows);
                 let to = st(&s["save_to"]);
                 if !to.is_empty() {
-                    let csv = s["format"] == "csv";
-                    let text = crate::reports::export(&title, &self.out, csv);
-                    let d = join(&search::resolve_folder(&app, &to), &format!("{} {}.{}", safe_name(&title), day_key(now()), if csv { "csv" } else { "html" }));
-                    self.ops.push(Op { data: json!({"text": text}), ..Op::new("write", "", &d, "שמירת הדוח") });
+                    let f = match s["format"].as_str() { Some("csv") => "csv", Some("xlsx") => "xlsx", _ => "html" };
+                    let data = if f == "xlsx" { json!({"b64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, crate::sheet::xlsx(&self.out)?)}) } else { json!({"text": crate::reports::export(&title, &self.out, f == "csv")}) };
+                    let d = join(&search::resolve_folder(&app, &to), &format!("{} {}.{f}", safe_name(&title), day_key(now())));
+                    self.ops.push(Op { data, ..Op::new("write", "", &d, "שמירת הדוח") });
                 }
             }
             "notify" => self.notes.push(st(&s["message"]).replace("{count}", &n.to_string())),
@@ -612,6 +706,9 @@ pub fn validate(steps: &Value) -> R<()> {
             "rename" => &["name"],
             "backup" => &["source", "dest"],
             "ai_classify" => &["categories"],
+            "extract" => &["fields"],
+            "convert" => &["format"],
+            "pdf" => &["action"],
             "ai_ask" => &["prompt"],
             "tag" => &["tags"],
             "notify" => &["message"],
@@ -626,6 +723,12 @@ pub fn validate(steps: &Value) -> R<()> {
         }
         if t == "filter" {
             check_conds(&s["conditions"]).or_else(|m| e(&m))?;
+        }
+        if t == "pdf" && crate::pdf::title(&st(&s["action"])).is_empty() {
+            return e("הפעולה חייבת להיות merge, split, extract, remove, rotate, compress או images");
+        }
+        if t == "convert" && !["jpg", "jpeg", "png", "webp", "gif", "bmp", "pdf"].contains(&st(&s["format"]).trim_start_matches('.').to_lowercase().as_str()) {
+            return e("הפורמט חייב להיות jpg, png, webp, gif, bmp או pdf");
         }
         if t == "script" {
             script::check(s["code"].as_str().unwrap_or(""))?;
@@ -649,8 +752,58 @@ pub fn check_conds(c: &Value) -> R<()> {
     Ok(())
 }
 
+/// שם לקובץ PDF חדש, ליד המקור או בתיקיית היעד.
+pub fn pdf_name(dir: &str, src: &str, action: &str) -> String {
+    let b = stem_of(&name_of(src));
+    let s = match action { "split" => return join(dir, &format!("{b} – עמודים")), "extract" => "עמודים נבחרים", "remove" => "לאחר הסרה", "rotate" => "מסובב", "compress" => "מוקטן", _ => "חדש" };
+    join(dir, &format!("{b} – {s}.pdf"))
+}
+
+fn walk(app: &App, dir: &str, q: &search::Query) -> R<Vec<Value>> {
+    let mut st = vec![dir.to_string()];
+    let mut v = vec![];
+    let text = q.text.to_lowercase();
+    std::fs::read_dir(dir).map_err(|e| format!("{dir}: {}", io_he(&e)))?;
+    while let Some(d) = st.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(md) = std::fs::symlink_metadata(e.path()) else { continue };
+            let (p, name) = (e.path().to_string_lossy().to_string(), e.file_name().to_string_lossy().to_string());
+            if md.is_dir() {
+                if q.recursive != Some(false) && !crate::scan::skip_dir(app, &p, &name) {
+                    st.push(p);
+                }
+                continue;
+            }
+            let ext = ext_of(&name);
+            let kind = kind_of(&ext);
+            let size = md.len() as i64;
+            if !md.is_file() || is_system_file(&name) || is_temp(&name) || (!q.kinds.is_empty() && !q.kinds.iter().any(|k| k == kind)) || (!q.exts.is_empty() && !q.exts.iter().any(|k| k.trim_start_matches('.').eq_ignore_ascii_case(&ext))) || !name.to_lowercase().contains(&text) || q.min_size.is_some_and(|m| size < m) || q.max_size.is_some_and(|m| size > m) || q.after.is_some_and(|m| mtime_of(&md) < m) {
+                continue;
+            }
+            v.push(json!({"path": p, "name": name, "ext": ext, "dir": d, "size": size, "mtime": mtime_of(&md), "kind": kind, "meta": {}, "tags": "", "keywords": ""}));
+            if v.len() as i64 >= q.limit.unwrap_or(5000) {
+                return Ok(v);
+            }
+        }
+    }
+    Ok(v)
+}
+
+/// הרצת ניסיון: מה היה קורה, בלי לשנות דבר ובלי לרשום ריצה.
+pub fn dry(mut r: Run, res: R<()>) -> Value {
+    let app = r.app.clone();
+    let items = r.items.len();
+    crate::ops::normalize(&app, &mut r.ops);
+    let mut counts = BTreeMap::<String, i64>::new();
+    let ops: Vec<Value> = r.ops.iter().map(|o| {
+        *counts.entry(o.op.clone()).or_default() += 1;
+        json!({"op": o.op, "src": o.src, "dst": o.dst, "reason": o.reason, "warn": crate::ops::check(&app, o), "data": if o.op == "tag" { o.data.clone() } else { Value::Null }})
+    }).take(2000).collect();
+    json!({"items": items, "ops": ops, "total": r.ops.len(), "counts": counts, "log": r.log, "output": r.out, "notes": r.notes, "error": res.err()})
+}
+
 /// מחליף {{מפתח}} בערכי הקלט של הכלי.
-fn subst(v: &Value, inputs: &Value) -> Value {
+pub fn subst(v: &Value, inputs: &Value) -> Value {
     match v {
         Value::String(s) if s.contains("{{") => {
             let mut s = s.clone();
@@ -764,6 +917,10 @@ pub fn op_he(o: &str) -> &'static str {
         "trash" => "העברה לסל השחזור",
         "mkdir" => "יצירת תיקייה",
         "write" => "יצירת קובץ",
+        "append" => "הוספה לטבלה",
+        "restore" => "שחזור מגיבוי",
+        "pdf" => "כלי PDF",
+        "convert" => "המרה",
         "zip" => "כיווץ",
         "unzip" => "חילוץ",
         "backup" => "גיבוי",
@@ -776,8 +933,7 @@ pub fn op_he(o: &str) -> &'static str {
     }
 }
 
-pub fn run_tool(app: &Arc<App>, id: i64, inputs: &Value, conv: Option<i64>) -> R<Done> {
-    let t = app.db.row("SELECT * FROM tools WHERE id=?1", [id])?.ok_or("הכלי לא נמצא")?;
+fn exec_tool(app: &Arc<App>, t: &Value, inputs: &Value) -> R<(Run, R<()>)> {
     let mut inp = Map::new();
     for i in arr(&t["spec"]["inputs"]) {
         let k = st(&i["key"]);
@@ -791,8 +947,20 @@ pub fn run_tool(app: &Arc<App>, id: i64, inputs: &Value, conv: Option<i64>) -> R
     }
     let inp = Value::Object(inp);
     let mut r = Run::new(app.clone(), t["name"].as_str().unwrap_or(""));
-    let (ts, t0) = (now(), std::time::Instant::now());
     let res = if t["mode"] == "code" { script::run(&mut r, &st(&t["spec"]["code"]), &inp) } else { r.steps(&arr(&subst(&t["spec"]["steps"], &inp))) };
+    Ok((r, res))
+}
+
+/// ניסיון של כלי, שמור או בעריכה.
+pub fn dry_tool(app: &Arc<App>, t: &Value, inputs: &Value) -> R<Value> {
+    let (r, res) = exec_tool(app, t, inputs)?;
+    Ok(dry(r, res))
+}
+
+pub fn run_tool(app: &Arc<App>, id: i64, inputs: &Value, conv: Option<i64>) -> R<Done> {
+    let t = app.db.row("SELECT * FROM tools WHERE id=?1", [id])?.ok_or("הכלי לא נמצא")?;
+    let (ts, t0) = (now(), std::time::Instant::now());
+    let (r, res) = exec_tool(app, &t, inputs)?;
     app.db.exec("UPDATE tools SET runs=runs+1,last_run=?1 WHERE id=?2", [ts, id])?;
     finish(r, res, "tool", id, "הפעלה ידנית", ts, t0.elapsed().as_millis() as i64, false, conv)
 }

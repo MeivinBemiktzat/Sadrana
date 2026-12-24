@@ -315,6 +315,29 @@ pub fn open_image(path: &str) -> R<image::DynamicImage> {
     r.decode().map_err(|_| "תמונה פגומה או בתבנית שאינה נתמכת".to_string())
 }
 
+fn upright(path: &str, img: image::DynamicImage) -> image::DynamicImage {
+    match exif_of(path, &mut Map::new()) {
+        Some(3) => img.rotate180(),
+        Some(6) => img.rotate90(),
+        Some(8) => img.rotate270(),
+        _ => img,
+    }
+}
+pub fn open_upright(path: &str) -> R<image::DynamicImage> {
+    Ok(upright(path, open_image(path)?))
+}
+/// רקע לבן לתמונות עם שקיפות.
+pub fn on_white(img: &image::DynamicImage) -> image::RgbImage {
+    let rgba = img.to_rgba8();
+    let mut rgb = image::RgbImage::from_pixel(rgba.width(), rgba.height(), image::Rgb([255; 3]));
+    for (x, y, p) in rgba.enumerate_pixels() {
+        let a = p.0[3] as u32;
+        let m = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+        rgb.put_pixel(x, y, image::Rgb([m(p.0[0]), m(p.0[1]), m(p.0[2])]));
+    }
+    rgb
+}
+
 fn exif_of(path: &str, m: &mut Map<String, Value>) -> Option<u32> {
     let f = File::open(path).ok()?;
     let e = exif::Reader::new().read_from_container(&mut std::io::BufReader::new(f)).ok()?;
@@ -422,21 +445,7 @@ pub fn thumbnail(cache: &std::path::Path, path: &str, side: u32) -> R<Vec<u8>> {
     if let Ok(b) = std::fs::read(&f) {
         return Ok(b);
     }
-    let mut img = open_image(path)?.thumbnail(side, side);
-    match exif_of(path, &mut Map::new()) {
-        Some(3) => img = img.rotate180(),
-        Some(6) => img = img.rotate90(),
-        Some(8) => img = img.rotate270(),
-        _ => {}
-    }
-    // רקע לבן לתמונות עם שקיפות
-    let rgba = img.to_rgba8();
-    let mut rgb = image::RgbImage::from_pixel(rgba.width(), rgba.height(), image::Rgb([255; 3]));
-    for (x, y, p) in rgba.enumerate_pixels() {
-        let a = p.0[3] as u32;
-        let m = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
-        rgb.put_pixel(x, y, image::Rgb([m(p.0[0]), m(p.0[1]), m(p.0[2])]));
-    }
+    let rgb = on_white(&upright(path, open_image(path)?.thumbnail(side, side)));
     let mut out = std::io::Cursor::new(vec![]);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&rgb).es()?;
     let out = out.into_inner();

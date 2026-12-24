@@ -48,8 +48,8 @@ pub fn save(app: &App, id: Option<i64>, a: &Value) -> R<i64> {
     }
     let mut spec = a["spec"].clone();
     let ty = spec["trigger"]["type"].as_str().unwrap_or("").to_string();
-    if !["new_file", "changed_file", "schedule", "manual"].contains(&ty.as_str()) {
-        return Err("סוג ההפעלה חייב להיות new_file, changed_file, schedule או manual".into());
+    if !["new_file", "changed_file", "schedule", "drive", "manual"].contains(&ty.as_str()) {
+        return Err("סוג ההפעלה חייב להיות new_file, changed_file, schedule, drive או manual".into());
     }
     flow::validate(&spec["steps"])?;
     flow::check_conds(&spec["conditions"])?;
@@ -63,6 +63,9 @@ pub fn save(app: &App, id: Option<i64>, a: &Value) -> R<i64> {
             return Err("יש לבחור לפחות תיקייה אחת למעקב".into());
         }
         for x in &f {
+            if a["import"] == true {
+                continue;
+            }
             if !std::path::Path::new(x).is_dir() {
                 return Err(format!("התיקייה {x} לא נמצאה"));
             }
@@ -73,8 +76,8 @@ pub fn save(app: &App, id: Option<i64>, a: &Value) -> R<i64> {
         spec["trigger"]["folders"] = json!(f);
     } else {
         let first = spec["steps"][0]["type"].as_str().unwrap_or("");
-        if !["source", "backup", "duplicates", "versions", "missing", "stats", "script"].contains(&first) {
-            return Err("אוטומציה מתוזמנת או ידנית חייבת להתחיל בשלב source, backup, duplicates, versions, missing, stats או script".into());
+        if !["source", "backup", "duplicates", "versions", "missing", "stats", "script", "notify"].contains(&first) {
+            return Err("אוטומציה מתוזמנת, ידנית או לפי כונן חייבת להתחיל בשלב source, backup, duplicates, versions, missing, stats או script".into());
         }
     }
     let next = next_run(&spec, now());
@@ -84,7 +87,7 @@ pub fn save(app: &App, id: Option<i64>, a: &Value) -> R<i64> {
             app.db.exec("UPDATE automations SET name=?1,description=?2,spec=?3,next_run=?4 WHERE id=?5", params![name, d, spec.to_string(), next, i])?;
             i
         }
-        None => app.db.insert("INSERT INTO automations(name,description,spec,enabled,created,next_run) VALUES(?1,?2,?3,1,?4,?5)", params![name, d, spec.to_string(), now(), next])?,
+        None => app.db.insert("INSERT INTO automations(name,description,spec,enabled,created,next_run) VALUES(?1,?2,?3,?6,?4,?5)", params![name, d, spec.to_string(), now(), if a["import"] == true { None } else { next }, a["import"] != true])?,
     };
     app.emit("automations", json!({}));
     Ok(id)
@@ -97,21 +100,26 @@ pub fn list(app: &App) -> R<Vec<Value>> {
     )
 }
 
-pub fn run(app: &Arc<App>, id: i64, trigger: &str, paths: &[String], conv: Option<i64>) -> R<flow::Done> {
-    let _g = app.auto_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let a = app.db.row("SELECT * FROM automations WHERE id=?1", [id])?.ok_or("האוטומציה לא נמצאה")?;
-    let spec = &a["spec"];
-    let (ts, t0) = (now(), std::time::Instant::now());
-    let mut r = flow::Run::new(app.clone(), a["name"].as_str().unwrap_or(""));
-    let steps = spec["steps"].as_array().cloned().unwrap_or_default();
-    let file_based = spec["trigger"]["type"].as_str().unwrap_or("").ends_with("_file");
+/// מפעיל את השלבים בזיכרון; הפעולות עצמן נאספות ואינן מבוצעות כאן.
+fn exec(app: &Arc<App>, name: &str, spec: &Value, paths: &[String], drive: Option<&str>) -> (flow::Run, R<()>) {
+    let mut r = flow::Run::new(app.clone(), name);
+    let ty = spec["trigger"]["type"].as_str().unwrap_or("").to_string();
     let res = (|| {
-        if file_based {
+        let mut steps = spec["steps"].as_array().cloned().unwrap_or_default();
+        if ty == "drive" {
+            // בהפעלה ידנית: הכונן המתאים שמחובר כעת
+            let d = match drive {
+                Some(d) => d.to_string(),
+                None => search::drives().iter().find(|d| drive_fits(spec, d)).and_then(|d| d["path"].as_str().map(String::from)).ok_or("הכונן אינו מחובר כעת")?,
+            };
+            steps = flow::subst(&json!(steps), &json!({"drive": d.trim_end_matches(['\\', '/'])})).as_array().cloned().unwrap_or_default();
+        }
+        if ty.ends_with("_file") {
             if paths.is_empty() {
                 // הרצה ידנית: כל מה שנמצא כעת בתיקיות המעקב
                 let rec = spec["trigger"]["recursive"] == true;
                 for f in folders(spec) {
-                    let q = search::Query { folder: Some(f), recursive: Some(rec), limit: Some(5000), ..Default::default() };
+                    let q = search::Query { folder: Some(search::resolve_folder(app, &f)), recursive: Some(rec), limit: Some(5000), ..Default::default() };
                     let v = search::search(app, &q)?;
                     r.load(&v["items"].as_array().into_iter().flatten().filter_map(|x| x["path"].as_str().map(String::from)).collect::<Vec<_>>())?;
                 }
@@ -136,6 +144,133 @@ pub fn run(app: &Arc<App>, id: i64, trigger: &str, paths: &[String], conv: Optio
             Ok(())
         }
     })();
+    (r, res)
+}
+
+/// ניסיון: מה האוטומציה הייתה עושה עכשיו, בלי לשנות דבר.
+pub fn dry(app: &Arc<App>, a: &Value) -> R<Value> {
+    let spec = &a["spec"];
+    flow::validate(&spec["steps"])?;
+    flow::check_conds(&spec["conditions"])?;
+    flow::check_conds(&spec["exceptions"])?;
+    let (r, res) = exec(app, a["name"].as_str().unwrap_or(""), spec, &[], None);
+    Ok(flow::dry(r, res))
+}
+
+pub fn toggle(app: &App, id: i64, on: bool) -> R<()> {
+    let a = app.db.row("SELECT spec FROM automations WHERE id=?1", [id])?.ok_or("האוטומציה לא נמצאה")?;
+    let spec = &a["spec"];
+    if on && spec["trigger"]["type"].as_str().unwrap_or("").ends_with("_file") {
+        for x in folders(spec) {
+            if !std::path::Path::new(&x).is_dir() {
+                return Err(format!("התיקייה {x} לא נמצאה. יש לערוך את האוטומציה ולבחור תיקייה"));
+            }
+            if crate::scan::root_of(app, &x).is_none() {
+                app.add_root(&x)?;
+            }
+        }
+    }
+    app.db.exec("UPDATE automations SET enabled=?1,next_run=?2 WHERE id=?3", params![on, next_run(spec, now()), id])?;
+    app.emit("automations", json!({}));
+    Ok(())
+}
+
+fn drive_fits(spec: &Value, d: &Value) -> bool {
+    let want = spec["trigger"]["drive"].as_str().unwrap_or("").trim().to_lowercase();
+    if want.is_empty() {
+        return d["place"] == "usb";
+    }
+    let (n, p) = (d["name"].as_str().unwrap_or("").to_lowercase(), d["path"].as_str().unwrap_or("").to_lowercase());
+    n.contains(&want) || p.trim_end_matches(['\\', '/']) == want.trim_end_matches(['\\', '/'])
+}
+
+fn check_drives(app: &Arc<App>, autos: &[Value]) {
+    let is = search::drive_letters();
+    let was = app.drives.lock().unwrap().replace(is.clone());
+    let Some(was) = was else { return };
+    let new: Vec<&String> = is.iter().filter(|d| !was.contains(d)).collect();
+    if new.is_empty() || !autos.iter().any(|a| a["spec"]["trigger"]["type"] == "drive") {
+        return;
+    }
+    // Windows זקוק לרגע עד ששם הכונן זמין
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    for d in search::drives().iter().filter(|d| new.iter().any(|n| d["path"] == n.as_str())) {
+        for a in autos.iter().filter(|a| a["spec"]["trigger"]["type"] == "drive" && drive_fits(&a["spec"], d)) {
+            if let Err(e) = run_with(app, a["id"].as_i64().unwrap_or(0), &format!("חובר {}", d["name"].as_str().unwrap_or("כונן")), &[], d["path"].as_str(), None) {
+                app.emit("error", json!({"text": e}));
+            }
+        }
+    }
+}
+
+/* ---------- ייצוא וייבוא ---------- */
+/// נתיבים אישיים מוחלפים בשמות כלליים, כדי שהקובץ יתאים גם למחשב אחר.
+fn general(app: &App, v: &Value) -> Value {
+    match v {
+        Value::String(s) if is_abs(s) => app.known_folders().iter().find(|k| is_within(s, &k.2)).map(|k| format!("{}{}", k.0, s[k.2.len()..].replace('\\', "/"))).unwrap_or(s.clone()).into(),
+        Value::Array(a) => a.iter().map(|x| general(app, x)).collect::<Vec<_>>().into(),
+        Value::Object(o) => o.iter().map(|(k, x)| (k.clone(), if k == "code" { x.clone() } else { general(app, x) })).collect::<serde_json::Map<_, _>>().into(),
+        v => v.clone(),
+    }
+}
+pub fn pack(app: &App, autos: &[i64], tools: &[i64]) -> R<String> {
+    let mut l = vec![];
+    for (t, ids) in [("automations", autos), ("tools", tools)] {
+        for i in ids {
+            let mut r = app.db.row(&format!("SELECT * FROM {t} WHERE id=?1"), [i])?.ok_or("הפריט לא נמצא")?;
+            let mut o = json!({"type": if t == "tools" { "tool" } else { "automation" }});
+            for k in ["name", "description", "mode", "spec"] {
+                if !r[k].is_null() {
+                    o[k] = general(app, &r[k].take());
+                }
+            }
+            l.push(o);
+        }
+    }
+    if l.is_empty() {
+        return Err("לא נבחר מה לייצא".into());
+    }
+    serde_json::to_string_pretty(&json!({"sadrana": 1, "items": l})).es()
+}
+pub fn unpack(app: &App, path: &str, pick: Option<&[usize]>) -> R<Value> {
+    if std::fs::metadata(path).map_err(|e| io_he(&e))?.len() > 5 << 20 {
+        return Err("הקובץ גדול מדי".into());
+    }
+    let v: Value = serde_json::from_slice(&std::fs::read(path).map_err(|e| io_he(&e))?).map_err(|_| "זה אינו קובץ אוטומציות של סדרנא".to_string())?;
+    if v["sadrana"] != 1 {
+        return Err("זה אינו קובץ אוטומציות של סדרנא".into());
+    }
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    let Some(pick) = pick else { return Ok(json!({"items": items})) };
+    let (mut n, mut errors) = (0, vec![]);
+    for (i, x) in items.iter().enumerate().filter(|x| pick.contains(&x.0)) {
+        let _ = i;
+        let mut x = x.clone();
+        x["import"] = true.into();
+        // אישור מראש אינו עובר עם הקובץ: כל פעולה תוצג תחילה לאישור
+        if x["type"] == "automation" {
+            x["spec"]["approval"] = "ask".into();
+            x["spec"]["allow_delete"] = false.into();
+        }
+        match if x["type"] == "tool" { flow::save_tool(app, None, &x) } else { save(app, None, &x) } {
+            Ok(_) => n += 1,
+            Err(e) => errors.push(format!("{}: {e}", x["name"].as_str().unwrap_or(""))),
+        }
+    }
+    app.emit("automations", json!({}));
+    app.emit("tools", json!({}));
+    Ok(json!({"added": n, "errors": errors}))
+}
+
+pub fn run(app: &Arc<App>, id: i64, trigger: &str, paths: &[String], conv: Option<i64>) -> R<flow::Done> {
+    run_with(app, id, trigger, paths, None, conv)
+}
+fn run_with(app: &Arc<App>, id: i64, trigger: &str, paths: &[String], drive: Option<&str>, conv: Option<i64>) -> R<flow::Done> {
+    let _g = app.auto_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let a = app.db.row("SELECT * FROM automations WHERE id=?1", [id])?.ok_or("האוטומציה לא נמצאה")?;
+    let spec = &a["spec"];
+    let (ts, t0) = (now(), std::time::Instant::now());
+    let (r, res) = exec(app, a["name"].as_str().unwrap_or(""), spec, paths, drive);
     let deletes = r.ops.iter().any(|o| o.op == "trash");
     let auto = spec["approval"] == "auto" && (!deletes || spec["allow_delete"] == true);
     app.db.exec("UPDATE automations SET last_run=?1,next_run=?2 WHERE id=?3", params![ts, next_run(spec, now()), id])?;
@@ -150,6 +285,7 @@ pub fn tick(app: &Arc<App>) {
         return;
     }
     let autos = app.db.rows("SELECT id,spec,next_run FROM automations WHERE enabled=1", []).unwrap_or_default();
+    check_drives(app, &autos);
     if !ev.is_empty() {
         for a in &autos {
             let (id, spec) = (a["id"].as_i64().unwrap_or(0), &a["spec"]);
