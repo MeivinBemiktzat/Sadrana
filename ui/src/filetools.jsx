@@ -16,7 +16,7 @@ async function make(title, ops) {
   const r = await job("make", { title, ops });
   if (!r.ok) throw new Error(why(r.errors[0]));
   const f = r.files[0]?.path;
-  toast(count(r.ok, `נוצר: ${base(f)}`, "קבצים נוצרו"), "ok", r.ok === 1 ? ["פתיחה", () => openFile(f)] : ["ביטול", () => undo(r.batch)]);
+  toast(count(r.ok, `נוצר: ${base(f)}`, "קבצים נוצרו"), "ok", r.ok === 1 ? ["פתיחה", () => openFile(f)] : ["ביטול הפעולה", () => undo(r.batch)]);
   if (r.errors.length) toast(`${nFiles(r.errors.length)} לא טופלו: ${why(r.errors[0])}`, "bad");
   return r;
 }
@@ -82,7 +82,7 @@ export async function smartRename(files) {
   const style = await prompt("שמות לפי התוכן", "הנחיה לסגנון השמות", store.styl || "שם קצר וברור, עם תאריך בתחילתו אם מופיע במסמך", { hint: `Gemini יקרא ${count(v.length, "קובץ אחד", "קבצים")} ויציע שמות. דבר לא ישתנה בלי אישורכם.`, yes: "הצעת שמות" });
   if (!style) return;
   store.styl = style;
-  try { return await reviewPlan((await waitDlg("שמות לפי התוכן", "smart_rename", "Gemini קורא את הקבצים", job("smart_rename", { paths: v.map((f) => f.path), style }))).plan); } catch (e) { fail(e); }
+  try { const r = await waitDlg("שמות לפי התוכן", "smart_rename", "Gemini קורא את הקבצים", job("smart_rename", { paths: v.map((f) => f.path), style })); return r && (await reviewPlan(await api("plan", { id: r.plan }))); } catch (e) { fail(e); }
 }
 export async function readText(files) {
   const local = store.boot.settings.ocr_engine === "local" && store.boot.ocr_local && files.every((f) => f.kind !== "audio");

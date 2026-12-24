@@ -22,7 +22,7 @@ const edit = (b = {}) => dialog(({ close }) => {
 });
 const versions = (b, f, restore) => dialog(({ close }) => {
   const q = useData("backup_versions", { id: b.id, rel: f.rel });
-  return <Modal title={f.name} sub="גרסאות שנשמרו בגיבוי" close={() => close()}><View q={q}>{(v) => v.map((x) => <div class="lrow" key={x.stamp}><span class="grow"><b>{dateTime(x.mtime)}</b><small class="muted">{size(x.size)}</small></span>{x.current && <Pill tone="good">האחרונה</Pill>}<Btn onClick={() => { close(); restore([{ rel: f.rel, stamp: x.stamp }]); }}>שחזור</Btn></div>)}</View></Modal>;
+  return <Modal title={<bdi>{f.name}</bdi>} sub="גרסאות שנשמרו בגיבוי" close={() => close()}><View q={q}>{(v) => v.map((x) => <div class="lrow" key={x.stamp}><span class="grow"><b>{dateTime(x.mtime)}</b><small class="muted">{size(x.size)}</small></span>{x.current && <Pill tone="good">האחרונה</Pill>}<Btn onClick={() => { close(); restore([{ rel: f.rel, stamp: x.stamp }]); }}>שחזור</Btn></div>)}</View></Modal>;
 });
 const browse = (b) => dialog(({ close }) => {
   const [path, setPath] = useState(""), [t, setT] = useState(""), [sel, setSel] = useState(new Map());

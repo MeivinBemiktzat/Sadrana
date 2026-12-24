@@ -103,7 +103,7 @@ function App() {
       <nav aria-label="ניווט ראשי">
         <a class="brand" href="#/home"><img src="/logo.png" width="34" height="34" alt="" /><span>סדרנא</span></a>
         <div class="links">{NAV.map((n) => (
-          <a key={n.id} href={link(n.id)} aria-current={cur === n ? "page" : undefined} title={n.t} class={"nv" + (n.id === "settings" ? " last" : "")}><I n={cur === n ? n.icon + "-fill" : n.icon} s={22} /><span>{n.t}</span>
+          <a key={n.id} href={link(n.id)} aria-current={cur === n ? "page" : undefined} title={n.t} class={"nv" + (n.id === "settings" ? " last" : "")}><I n={cur === n ? n.icon + "-fill" : n.icon} s={22} /><span class="nt">{n.t}</span>
             {n.id === "history" && s.boot.pending > 0 && <b title="ממתינות לאישור">{num(s.boot.pending)}</b>}</a>
         ))}</div>
         <Status />

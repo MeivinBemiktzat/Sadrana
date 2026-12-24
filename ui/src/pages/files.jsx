@@ -55,7 +55,7 @@ setFileDialog(({ path, close }) => {
   const after = (r) => r && close();
   const m = { ...(f?.meta || {}), ...(f?.preview?.meta || {}) };
   return (
-    <Modal title={f?.name || base(p)} sub={<Path p={parent(p)} />} close={() => close()} wide="big"
+    <Modal title={<bdi>{f?.name || base(p)}</bdi>} sub={<Path p={parent(p)} />} close={() => close()} wide="big"
       foot={f && !q.error && <><Btn kind="pri" icon="arrow-square-out" onClick={() => openFile(p)}>פתיחה</Btn><Btn icon="folder-open" onClick={() => reveal(p)}>הצגה בתיקייה</Btn><Btn icon="chats" onClick={() => { close(); attach([p]); go("chat"); }}>שאלה על הקובץ</Btn><Menu items={fileMenu(f, after).slice(4)} kind=""  >פעולות</Menu></>}>
       <View q={q}>{(f) => (
         <div class="fdlg">
@@ -75,7 +75,7 @@ setFileDialog(({ path, close }) => {
             {f.related?.length > 0 && <section><h4>קבצים קשורים</h4>{f.related.slice(0, 8).map((r) => <button type="button" class="fline" key={r.id + r.type} onClick={() => setP(r.path)}><FileIcon f={r} s={30} /><span class="grow"><b dir="auto">{r.name}</b><small class="muted">{r.reason}</small></span></button>)}<Btn kind="ghost" icon="graph" onClick={() => { close(); go("knowledge", { file: f.id }); }}>בגרף הקשרים</Btn></section>}
             {f.history?.length > 0 && <section><h4>היסטוריה ומיקומים קודמים</h4><ul class="log">{f.history.map((h, i) => <li key={i}><span>{CHANGE[h.kind]?.[0] || h.kind}{h.old_path && <Path p={h.old_path} />}</span><small class="muted">{ago(h.ts)}</small></li>)}</ul></section>}
           </div>
-          {big && <Modal title={f.name} close={() => setBig(false)} wide="full"><img class="full" src={thumb(f, 1600)} alt="" /></Modal>}
+          {big && <Modal title={<bdi>{f.name}</bdi>} close={() => setBig(false)} wide="full"><img class="full" src={thumb(f, 1600)} alt="" /></Modal>}
         </div>
       )}</View>
     </Modal>

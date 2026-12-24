@@ -23,7 +23,7 @@ export default function Reports({ q }) {
   return (
     <div class="page">
       <Head title="דוחות"><Select value={days} aria-label="תקופה" set={(x) => setDays(+x)} options={[[7, "שבוע אחרון"], [30, "30 יום"], [90, "90 יום"], [365, "שנה"]]} /><Btn icon="file-html" onClick={() => save("html")}>שמירת דוח</Btn><Btn icon="file-xls" onClick={() => save("xlsx")}>Excel</Btn></Head>
-      <Tabs value={tab} set={(x) => go("reports", { tab: x })} items={[["storage", "אחסון"], ["map", "מפת גודל"], ["activity", "פעילות"], ["automations", "אוטומציות"], ["ai", "שימוש ב-AI"], ["backups", "גיבויים"]]} />
+      <Tabs value={tab} set={(x) => go("reports", { tab: x })} items={[["storage", "אחסון"], ["map", "מפת גודל"], ["activity", "שינויים"], ["automations", "אוטומציות"], ["ai", "שימוש ב-AI"], ["backups", "גיבויים"]]} />
       {tab === "map" ? <Map path={q.path} /> : tab === "backups" ? <Backups /> : <View q={d}>{(r) => ({
         storage: () => (<>
           <div class="facts"><span><b>{num(r.totals.files)}</b>קבצים</span><span><b>{size(r.totals.bytes)}</b>נפח</span><a href={link("files", { tab: "dups" })}><b>{size(r.duplicates.bytes)}</b>בכפילויות ({count(r.duplicates.files, "עותק אחד", "עותקים")})</a><a href={link("files", { tab: "search", unassigned: 1 })}><b>{num(r.totals.unassigned)}</b>ללא פרויקט</a><span><b>{num(r.totals.understood)}</b>קבצים שתוכנם נקרא</span></div>

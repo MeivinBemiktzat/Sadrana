@@ -10,6 +10,9 @@ impl api::Shell for Sh {
     fn open(&self, _: &str) -> R<()> { Ok(()) }
     fn reveal(&self, _: &str) -> R<()> { Ok(()) }
     fn url(&self, _: &str) -> R<()> { Ok(()) }
+    fn install(&self, _: &str, _: bool) -> R<()> {
+        Ok(())
+    }
     fn autostart(&self, _: Option<bool>) -> R<bool> { Ok(false) }
 }
 

@@ -1,7 +1,7 @@
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import icons from "icons";
-import { api, base, count, dismiss, fail, go, hasThumb, KIND, kindColor, num, OPS, ORIGIN, parent, PDF, RUN, size, store, thumb, toast, touch, useData, useStore } from "./lib.js";
+import { api, base, count, dismiss, fail, go, hasThumb, KIND, kindColor, num, OPS, ORIGIN, parent, PDF, RUN, sep, size, store, thumb, toast, touch, useData, useStore } from "./lib.js";
 
 export const I = ({ n, s = 20, c, title }) => (
   <svg class={"i " + (c || "")} width={s} height={s} viewBox="0 0 256 256" fill="currentColor" aria-hidden={!title} role={title ? "img" : undefined} aria-label={title} dangerouslySetInnerHTML={{ __html: icons[n] || icons.file }} />
@@ -142,10 +142,15 @@ export const pickFolder = (start = "", title = "בחירת תיקייה") => dia
 });
 
 /** בחירת קובץ קיים, לפי סיומת. */
-export const pickFile = (ext, title) => dialog(({ close }) => {
-  const [path, set] = useState(store.boot.places.find((p) => p.place === "documents")?.path || "");
+export const pickFile = async (ext, title) => {
+  const docs = store.boot.places.find((p) => p.place === "documents")?.path || "";
+  const saved = docs + sep() + "דוחות סדרנא"; // כאן נשמרים הקבצים שסדרנא מייצאת
+  return chooseFile(ext, title, await api("list", { path: saved }).then(() => saved, () => docs));
+};
+const chooseFile = (ext, title, start) => dialog(({ close }) => {
+  const [path, set] = useState(start);
   const q = useData("list", { path }), d = q.data;
-  const files = (d?.files || []).filter((f) => f.ext === ext);
+  const files = (d?.files || []).filter((f) => f.name.toLowerCase().endsWith("." + ext));
   return (
     <Modal title={title} sub={path ? <Path p={path} /> : "בחרו מיקום"} close={() => close(null)} wide="mid">
       <div class="picker">
@@ -271,7 +276,7 @@ export async function decide(p, approve, skip = new Set()) {
     if (!approve) toast("ההצעה נדחתה. לא בוצע שינוי", "info");
     else if (r.batch) {
       const b = r.batch;
-      toast(b.failed ? `בוצעו ${b.ok} פעולות, ${b.failed} נכשלו` : count(b.ok, "הפעולה בוצעה", "פעולות בוצעו"), b.failed ? "bad" : "ok", b.ok ? ["ביטול", () => undo(b.id)] : null);
+      toast(b.failed ? `בוצעו ${b.ok} פעולות, ${b.failed} נכשלו` : count(b.ok, "הפעולה בוצעה", "פעולות בוצעו"), b.failed ? "bad" : "ok", b.ok ? ["ביטול הפעולה", () => undo(b.id)] : null);
     }
     return r;
   } catch (e) { fail(e); return null; }

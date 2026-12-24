@@ -10,12 +10,12 @@ const SET = { theme: ["ערכת הצבעים", { light: "בהירה", dark: "כ�
 function SettingCard({ c }) {
   const s = useStore(), [n, v] = SET[c.key] || [c.key], cur = s.boot.settings[c.key];
   const t = v?.[c.new] || (c.new === true ? "פועל" : c.new === false ? "כבוי" : String(c.new));
-  return <div class="card row"><I n="sliders-horizontal" s={24} /><div class="grow"><h3>{n}</h3><p class="muted">{t}</p></div>{cur === c.new && <Btn icon="arrow-counter-clockwise" onClick={() => run("setting", { key: c.key, value: c.old })}>ביטול</Btn>}</div>;
+  return <div class="card row"><I n="sliders-horizontal" s={24} /><div class="grow"><h3>{n}</h3><p class="muted">{t}</p></div>{cur === c.new && <Btn icon="arrow-counter-clockwise" onClick={() => run("setting", { key: c.key, value: c.old })}>החזרה למצב הקודם</Btn>}</div>;
 }
 
 const IDEAS = [
   ["folders", "סידור", "עבור על תיקיית ההורדות וארגן אותה לפי נושאים. הצג לי מה ישתנה"],
-  ["copy", "ניקוי", "אילו קבצים כפולים או מיותרים תופסים הכי הרבה מקום?"],
+  ["copy", "פינוי מקום", "אילו קבצים כפולים או מיותרים תופסים הכי הרבה מקום?"],
   ["lightning", "אוטומציה", "צור אוטומציה: כל קובץ PDF חדש בהורדות שהוא חשבונית, העבר לתיקייה חשבוניות לפי שנה"],
   ["kanban", "פרויקט", "מה מצב הפרויקט הפעיל ביותר שלי, ומה חסר בו?"],
   ["wrench", "כלי", "בנה לי כלי שמשווה בין שתי תיקיות ומחזיר דוח הבדלים"],

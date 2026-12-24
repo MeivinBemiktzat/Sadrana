@@ -680,17 +680,18 @@ pub fn after_decision(app: &Arc<App>, plan: &Value) {
 
 /// עוזר מקומי: מבין בקשות נפוצות גם ללא Gemini וללא אינטרנט.
 fn local(app: &Arc<App>, t: &mut Turn, text: &str) -> R<String> {
-    let has = |w: &[&str]| w.iter().any(|x| text.contains(x));
-    let folder = app.known_folders().into_iter().find(|k| text.contains(k.1.trim_start_matches("ה")));
+    let low = text.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|x| low.contains(x));
+    let folder = app.known_folders().into_iter().find(|k| text.contains(k.1.trim_start_matches("ה")) || low.contains(&crate::i18n::en(&k.1).to_lowercase()));
     if has(&["כפול", "כפילו", "duplicate"]) {
         let r = call(app, t, "find_duplicates", &json!({"folder": folder.map(|f| f.2)}))?;
         return Ok(if r["totals"]["groups"] == 0 { "לא נמצאו קבצים כפולים באינדקס.".into() } else { format!("נמצאו {} עותקים מיותרים ב־{} קבוצות, בנפח {}. אפשר לסקור ולפנות אותם במסך הכפילויות.", r["totals"]["extra_copies"], r["totals"]["groups"], r["totals"]["wasted"].as_str().unwrap_or("")) });
     }
-    if has(&["מיותר", "לנקות", "נקה", "לפנות מקום"]) {
+    if has(&["מיותר", "לנקות", "נקה", "לפנות מקום", "unneeded", "unnecessary", "clean up", "free up"]) {
         let r = call(app, t, "find_unneeded", &json!({}))?;
         return Ok(format!("נמצאו {} קבצים שייתכן שאינם נחוצים. בכל קובץ מופיעה הסיבה; ההחלטה בידיכם.", r.as_array().map(|a| a.len()).unwrap_or(0)));
     }
-    if has(&["ארגן", "תארגן", "סדר", "תסדר", "מיין", "תמיין"]) {
+    if has(&["ארגן", "תארגן", "סדר", "תסדר", "מיין", "תמיין", "organize", "tidy", "sort "]) {
         let f = folder.ok_or("ציינו איזו תיקייה לארגן, למשל: ארגן את תיקיית ההורדות")?;
         let steps = json!([{"type": "source", "folder": f.2, "recursive": false}, {"type": "move", "dest": format!("{}{}{{type}}", f.2, std::path::MAIN_SEPARATOR)}]);
         let mut r = flow::Run::new(app.clone(), &format!("ארגון {}", f.1));
@@ -703,17 +704,17 @@ fn local(app: &Arc<App>, t: &mut Turn, text: &str) -> R<String> {
         plan_card(app, t, &Value::Null, &format!("ארגון {} לפי סוג", f.1), "מיון מקומי לתיקיות לפי סוג הקובץ", ops)?;
         return Ok(format!("הכנתי תוכנית לארגון {n} קבצים לתיקיות לפי סוג. דבר לא יוזז עד לאישורכם. עם חיבור ל-Gemini אפשר לארגן גם לפי תוכן ונושא."));
     }
-    if has(&["סטטיסטיק", "מצב המחשב", "כמה קבצים", "כמה מקום", "דוח", "נפח"]) {
+    if has(&["סטטיסטיק", "מצב המחשב", "כמה קבצים", "כמה מקום", "דוח", "נפח", "statistic", "overview", "how many files", "how much space"]) {
         return Ok(format!("**מצב המחשב**\n\n{}", reports::text(&reports::summary(app)?)));
     }
-    if has(&["תסביר", "מה יש ב", "סכם"]) {
+    if has(&["תסביר", "מה יש ב", "סכם", "summarize", "explain", "what is in"]) {
         if let Some(f) = folder {
             call(app, t, "folder_overview", &json!({"path": f.2}))?;
             return Ok(format!("סקירה של {}:", f.1));
         }
     }
     if let Some(p) = projects::list(app)?.into_iter().find(|p| p["name"].as_str().is_some_and(|n| text.contains(n))) {
-        if has(&["פרויקט"]) {
+        if has(&["פרויקט", "project"]) {
             call(app, t, "project_details", &json!({"project": p["name"]}))?;
             return Ok(format!("בפרויקט {} יש {} קבצים בנפח {}.", p["name"].as_str().unwrap_or(""), p["files"], fmt_size(p["bytes"].as_i64().unwrap_or(0))));
         }

@@ -11,7 +11,7 @@ function Log({ q }) {
   const d = useData("history", {}, ["ops"]);
   return <View q={d}>{(v) => v.length ? v.map((b) => { const open = String(b.id) === q.batch; return (
     <section class="auto" key={b.id}><header><button type="button" class="grow hbtn" aria-expanded={open} onClick={() => go("history", open ? {} : { batch: b.id })}><I n={open ? "caret-down" : "caret-left"} s={16} /><span class="grow"><b dir="auto">{b.title}</b><small>{[ORIGIN[b.origin], count(b.ok, "פעולה אחת", "פעולות"), b.failed ? `${b.failed} נכשלו` : ""].filter(Boolean).join(", ")}</small></span><span class="muted nowrap">{dateTime(b.ts)}</span></button>
-      {b.undone === 2 ? <Pill icon="arrow-counter-clockwise">בוטל</Pill> : b.ok > 0 && <Btn icon="arrow-counter-clockwise" onClick={() => undo(b.id).then(d.reload)}>{b.undone ? "ביטול היתר" : "ביטול"}</Btn>}</header>{open && <div class="exp">{b.reason && <p class="muted">{b.reason}</p>}<Batch id={b.id} /></div>}</section>); })
+      {b.undone === 2 ? <Pill icon="arrow-counter-clockwise">בוטל</Pill> : b.ok > 0 && <Btn icon="arrow-counter-clockwise" onClick={() => undo(b.id).then(d.reload)}>{b.undone ? "ביטול היתר" : "ביטול הפעולה"}</Btn>}</header>{open && <div class="exp">{b.reason && <p class="muted">{b.reason}</p>}<Batch id={b.id} /></div>}</section>); })
     : <Empty icon="clock-counter-clockwise" title="עוד לא בוצעו פעולות" text="כל שינוי שסדרנא מבצעת נרשם כאן, ואפשר לבטל אותו." />}</View>;
 }
 function Pending() {
