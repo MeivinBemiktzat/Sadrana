@@ -13,7 +13,7 @@ import xml.etree.ElementTree as E
 for n in E.parse("shots/ui.xml").iter("node"):
     t = n.get("text") or n.get("content-desc") or ""
     a = list(map(int, re.findall(r"\d+", n.get("bounds", "")))) or [0] * 4
-    if t.strip() == sys.argv[1] and a[2] - a[0] > 8 and a[3] - a[1] > 14:
+    if t.strip() in (sys.argv[1], f"{sys.argv[1]} {sys.argv[1]}") and a[2] - a[0] > 8 and a[3] - a[1] > 14:
         print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
 PY
 )
@@ -40,7 +40,9 @@ tap 'כניסה לסדרנא'; sleep 3; tap 'דילוג'; sleep 3; shot 5-home
 adb shell am start -W -n $P/.QuickActivity; sleep 5; adb shell input text electricity; sleep 4; shot 6-quick
 adb shell input keyevent BACK; sleep 2
 adb shell am start -n $P/.MainActivity; sleep 4; tap 'קבצים' || F=1; shot 7-files
-tap 'עוד' && tap 'הגדרות' || F=1; shot 8-settings
+tap 'עוד' || F=1
+# הדפדפן של אנדרואיד 7 אינו מדווח לכלי הבדיקה על תפריט שנפתח, ולכן שם הלחיצה לפי מיקום
+if [ "$A" -lt 26 ]; then adb shell input tap 110 934; sleep 4; else tap 'הגדרות' || F=1; fi; shot 8-settings
 adb shell pidof $P || { echo 'התהליך נסגר'; F=1; }
 adb logcat -d > "shots/$A-log.txt"
 grep -E "FATAL EXCEPTION|Fatal signal|chromium.*(Uncaught|Refused)" "shots/$A-log.txt" && F=1
