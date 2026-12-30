@@ -9,15 +9,16 @@ tap() { # לוחץ על רכיב לפי הטקסט שלו
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml shots/ui.xml >/dev/null 2>&1
     XY=$(python3 - "$1" <<'PY'
 import re, sys
-for n in re.findall(r"<node [^>]*>", open("shots/ui.xml", encoding="utf8").read()):
-    t = re.search(r' text="([^"]*)"', n)[1] or re.search(r'content-desc="([^"]*)"', n)[1]
-    if t.strip() == sys.argv[1]:
-        a = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', n)[1])))
+import xml.etree.ElementTree as E
+for n in E.parse("shots/ui.xml").iter("node"):
+    t = n.get("text") or n.get("content-desc") or ""
+    a = list(map(int, re.findall(r"\d+", n.get("bounds", "")))) or [0] * 4
+    if t.strip() == sys.argv[1] and a[2] - a[0] > 8 and a[3] - a[1] > 14:
         print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
 PY
 )
     [ -n "$XY" ] && { adb shell input tap $XY; sleep 4; return 0; }
-    sleep 3
+    adb shell input swipe 160 480 160 160 300; sleep 2 # אולי הוא מתחת לקצה המסך
   done
   echo "לא נמצא: $1"; return 1
 }
@@ -31,13 +32,13 @@ for p in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE POST_NOTIFICATIONS RECORD_
 [ "$A" -ge 30 ] && adb shell appops set --uid $P MANAGE_EXTERNAL_STORAGE allow
 adb shell input keyevent HOME; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 8; shot 2-folders
 F=0
-tap 'המשך' || tap 'Resume' || F=1; shot 3-key
-tap 'דילוג בינתיים' || tap 'Skip for now' || F=1; shot 4-last
-tap 'כניסה לסדרנא' || tap 'Enter Sadrana'; sleep 3; tap 'דילוג' || tap 'Skip'; sleep 3; shot 5-home
+tap 'המשך' || F=1; shot 3-key
+tap 'דילוג בינתיים' || F=1; shot 4-last
+tap 'כניסה לסדרנא'; sleep 3; tap 'דילוג'; sleep 3; shot 5-home
 adb shell am start -W -n $P/.QuickActivity; sleep 5; adb shell input text electricity; sleep 4; shot 6-quick
 adb shell input keyevent BACK; sleep 2
-adb shell am start -n $P/.MainActivity; sleep 4; tap 'קבצים' || tap 'Files'; shot 7-files
-tap 'עוד' || tap 'More'; tap 'הגדרות' || tap 'Settings'; shot 8-settings
+adb shell am start -n $P/.MainActivity; sleep 4; tap 'קבצים' || F=1; shot 7-files
+tap 'עוד' && tap 'הגדרות' || F=1; shot 8-settings
 adb shell pidof $P || { echo 'התהליך נסגר'; F=1; }
 adb logcat -d > "shots/$A-log.txt"
 grep -E "FATAL EXCEPTION|Fatal signal|chromium.*(Uncaught|Refused)" "shots/$A-log.txt" && F=1

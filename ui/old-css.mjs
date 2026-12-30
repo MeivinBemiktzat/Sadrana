@@ -29,7 +29,7 @@ export function oldCss(css) {
       else if (m && /^(width|height|max-width|max-height)$/.test(k)) {
         const [a, b] = split(m[2], ","), dim = k.replace("max-", "");
         const val = b.replace(/m(in|ax)\(([^,]*),(.*)\)/, "$3");
-        put(k, val); if (dim === k) put(`${m[1]}-${dim}`, a);
+        put(k, val); if (dim === k) put(`${m[1] === "min" ? "max" : "min"}-${dim}`, a);
       } else put(k, v.replace(/\bfit-content\b/, "-webkit-fit-content"));
     }
     if (D["grid-column"]) put("flex-basis", "100%");
@@ -77,6 +77,8 @@ export function oldCss(css) {
   }
   return block(css) + `
 .btn>.i:only-child,.nv>.i:only-child{-webkit-margin-end:0!important}
+.onb{justify-content:flex-start}.onb>.onbox{margin:auto;flex-shrink:0}.onbox>*{flex-shrink:0}
+@media(max-width:640px){.onb>.onbox{margin:0;min-height:100%}}
 .grow{min-width:0}dl{display:block}dl>dd{margin:0 0 8px!important}
 `;
 }
