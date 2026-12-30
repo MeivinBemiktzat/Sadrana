@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Windows 10 ו-11, ‏64 סיביות | `Sadrana-Setup-<גרסה>.exe` | `%LOCALAPPDATA%\Sadrana` | DPAPI |
 | macOS 11 ומעלה | `Sadrana-<גרסה>.dmg` | `~/Library/Application Support/Sadrana` | Keychain |
-| Linux x86_64 עם WebKitGTK 4.1 | ‏deb, ‏rpm או AppImage | `~/.local/share/Sadrana` | מאגר הסודות של שולחן העבודה, ובהיעדרו קובץ שרק המשתמש קורא |
+| Linux x86_64 עם WebKitGTK 4.1 | ‏deb, ‏rpm או AppImage | `~/.local/share/sadrana` | מאגר הסודות של שולחן העבודה, ובהיעדרו קובץ שרק המשתמש קורא |
 | Android 7 ומעלה | `Sadrana-<גרסה>.apk` | האחסון הפנימי של האפליקציה | Android Keystore |
 
 קובצי ההתקנה אינם חתומים בתעודה מסחרית. ב-Windows עשויה להופיע אזהרת SmartScreen, וב-macOS מאשרים בפעם הראשונה בהגדרות המערכת, פרטיות ואבטחה.

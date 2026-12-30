@@ -126,7 +126,13 @@ fn web(app: &Arc<App>, window: &Window, ctx: &mut WebContext, page: &str) -> Res
         })
         .with_navigation_handler(|u| u.starts_with("http://sadrana.localhost") || u.starts_with("sadrana://"))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .with_asynchronous_custom_protocol("sadrana".into(), move |_, req, res| {
+        .with_url(format!("sadrana://localhost{page}"));
+    // ב-WebKitGTK הטיפול בכתובות שייך להקשר המשותף, והוא נרשם פעם אחת לכל החלונות
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let b = if cfg!(target_os = "linux") && ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        b
+    } else {
+        b.with_asynchronous_custom_protocol("sadrana".into(), move |_, req, res| {
             let a = a.clone();
             // כל בקשה בתהליכון משלה, כדי שהמתנה לאירועים לא תעכב את הממשק
             std::thread::spawn(move || {
@@ -144,7 +150,7 @@ fn web(app: &Arc<App>, window: &Window, ctx: &mut WebContext, page: &str) -> Res
                 res.respond(Response::builder().status(st).header("content-type", mime).header("content-security-policy", CSP).header("cache-control", if p.starts_with("/thumb/") { "max-age=3600" } else { "no-store" }).body(body).unwrap());
             });
         })
-        .with_url(format!("sadrana://localhost{page}"));
+    };
     os::build(b, window)
         .map_err(|e| e.to_string())
         .inspect(|w| {
@@ -152,9 +158,14 @@ fn web(app: &Arc<App>, window: &Window, ctx: &mut WebContext, page: &str) -> Res
         })
 }
 
-/// חלון קטן וצף לחיפוש מכל מקום ב-Windows.
+/// ב-Wayland אין מסך שמוגדר כראשי.
+fn monitor(target: &EventLoopWindowTarget<Ev>) -> Option<tao::monitor::MonitorHandle> {
+    target.primary_monitor().or_else(|| target.available_monitors().next())
+}
+
+/// חלון קטן וצף לחיפוש מכל מקום.
 fn open_quick(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebContext) -> Result<Ui, String> {
-    let m = target.primary_monitor().ok_or("monitor")?;
+    let m = monitor(target).ok_or("monitor")?;
     let k = m.scale_factor();
     let (z, p) = (m.size(), m.position());
     let w = (700.0 * k).min(z.width as f64 * 0.94);
@@ -173,13 +184,15 @@ fn open_quick(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebC
     let v = web(app, &window, ctx, "/quick")?;
     window.set_visible(true);
     window.set_focus();
+    #[cfg(target_os = "linux")]
+    os::focus(&window);
     let _ = v.focus();
     Ok(Ui { window, web: v })
 }
 
 fn open_window(target: &EventLoopWindowTarget<Ev>, app: &Arc<App>, ctx: &mut WebContext) -> Result<Ui, String> {
     let s = app.db.get("window").unwrap_or(Value::Null);
-    let (sw, sh) = target.primary_monitor().map(|m| m.size().to_logical::<f64>(m.scale_factor()).into()).unwrap_or((1920.0, 1080.0));
+    let (sw, sh) = monitor(target).map(|m| m.size().to_logical::<f64>(m.scale_factor()).into()).unwrap_or((1920.0, 1080.0));
     let mut b = os::main_window(WindowBuilder::new())
         .with_title(title(app))
         .with_theme(forced(app))
@@ -381,7 +394,7 @@ pub fn main() {
             }
             Event::UserEvent(Ev::Quick) => {
                 if quick.take().is_none() {
-                    quick = open_quick(target, &app, &mut ctx).ok();
+                    quick = open_quick(target, &app, &mut ctx).map_err(|e| eprintln!("quick: {e}")).ok();
                 }
             }
             Event::UserEvent(Ev::QuickClose(main)) => {

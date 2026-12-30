@@ -342,6 +342,19 @@ pub fn tray_icon() -> Option<tray_icon::Icon> {
 pub fn tray_ok() -> bool {
     [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1"].iter().any(|n| unsafe { !libc::dlopen(n.as_ptr(), libc::RTLD_LAZY).is_null() })
 }
+/// מנהלי חלונות ב-X11 מעבירים מיקוד רק לבקשה שנושאת את שעת השרת.
+pub fn focus(w: &Window) {
+    use gtk::{gdk, glib::translate::ToGlibPtr, prelude::*};
+    extern "C" {
+        fn gdk_x11_get_server_time(w: *mut gdk::ffi::GdkWindow) -> u32;
+    }
+    let g = w.gtk_window().clone();
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
+        let Some(d) = g.window().filter(|d| d.display().type_().name() == "GdkX11Display") else { return };
+        d.set_events(d.events() | gdk::EventMask::PROPERTY_CHANGE_MASK);
+        g.present_with_time(unsafe { gdk_x11_get_server_time(d.to_glib_none().0) });
+    });
+}
 pub fn in_front(w: &Window) -> bool {
     w.is_focused()
 }
