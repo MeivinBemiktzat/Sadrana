@@ -5,6 +5,7 @@ import { Shelf } from "../charts.jsx";
 import { api, fail, reboot, run } from "../lib.js";
 import { dialog, Modal, Switch } from "../ui.jsx";
 import { editTask, Tasks } from "../shell.jsx";
+import { en } from "../i18n.js";
 
 /* כרטיסי דף הבית: המשתמש בוחר אילו יוצגו ובאיזה סדר */
 const CARDS = { picture: "תמונת המחשב", recent: "קבצים אחרונים", projects: "פרויקטים", tasks: "משימות", runs: "פעילות אוטומציות", saved: "חיפושים שמורים", tries: "הצעות לבקשות" };
@@ -54,7 +55,7 @@ export default function Home() {
             <a href={link("files", { tab: "dups" })}><b>{d.duplicates.scanned ? size(d.duplicates.bytes) : "לא נבדק"}</b>{d.duplicates.scanned ? "תפוסים בכפילויות" : "כפילויות"}</a>
             <a href={link("files", { tab: "search", unassigned: 1 })}><b>{num(d.totals.unassigned)}</b>ללא פרויקט</a>
             <a href={link("automations")}><b>{num(d.automations.enabled)}</b>אוטומציות פעילות</a>
-            {d.drives.filter((x) => x.total).map((x) => <a key={x.path} href={link("files", { path: x.path })}><b>{size(x.free)}</b>פנויים ב־{x.name}<span class="meter"><i class={x.free / x.total < 0.1 ? "low" : ""} style={{ width: `${(1 - x.free / x.total) * 100}%` }} /></span></a>)}
+            {d.drives.filter((x) => x.total).map((x) => <a key={x.path} href={link("files", { path: x.path })}><b>{size(x.free)}</b>פנויים ב־{en && "\u00a0"}{x.name}<span class="meter"><i class={x.free / x.total < 0.1 ? "low" : ""} style={{ width: `${(1 - x.free / x.total) * 100}%` }} /></span></a>)}
           </div>
         </section>),
           recent: () => <section class="block"><div class="blockhead"><h2>קבצים אחרונים</h2><a href={link("files", { tab: "search", sort: "mtime" })}>הכול</a></div>

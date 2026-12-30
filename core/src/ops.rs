@@ -51,8 +51,27 @@ pub fn protected(app: &App, p: &str) -> Option<String> {
         }
     }
     #[cfg(not(windows))]
-    if ["/etc", "/usr", "/bin", "/sbin", "/lib", "/boot", "/proc", "/sys", "/dev"].iter().any(|r| is_within(&c, r)) {
-        return Some("זו תיקיית מערכת".into());
+    {
+        const SYS: &[&str] = if cfg!(target_os = "macos") {
+            &["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/private/var/db", "/var/db", "/dev", "/cores", "/opt"]
+        } else if cfg!(target_os = "android") {
+            &["/system", "/vendor", "/product", "/apex", "/data", "/proc", "/sys", "/dev", "/etc"]
+        } else {
+            &["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev", "/var", "/opt", "/snap", "/run/systemd"]
+        };
+        if SYS.iter().any(|r| is_within(&c, r)) {
+            return Some("זו תיקיית מערכת".into());
+        }
+        if crate::platform::volumes().iter().any(|v| same_path(&v.0, &c)) {
+            return Some("לא ניתן לשנות את שורש הכונן".into());
+        }
+        // נתונים של תוכנות אחרות
+        let home = if cfg!(target_os = "android") { crate::platform::volumes().into_iter().map(|v| format!("{}/Android", v.0)).collect() } else { dirs::home_dir().map(|h| [if cfg!(target_os = "macos") { "Library" } else { ".config" }, ".local/share", ".ssh", ".gnupg"].iter().map(|x| format!("{}/{x}", h.display())).collect()).unwrap_or(vec![]) };
+        // תיקיות הענן של macOS נמצאות בתוך Library, והן של המשתמש
+        let cloud = cfg!(target_os = "macos") && (c.contains("/Library/Mobile Documents/") || c.contains("/Library/CloudStorage/"));
+        if !cloud && home.iter().any(|r: &String| is_within(&c, r)) {
+            return Some("זו תיקיית נתונים של תוכנות".into());
+        }
     }
     None
 }
@@ -249,6 +268,22 @@ fn vault_dir(app: &App, src: &str) -> String {
                 let w = wide(&v);
                 unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(w.as_ptr(), 2) };
                 return v;
+            }
+        }
+    }
+    // באותה מחיצה – העברה מיידית בלי העתקה
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let dev = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
+        if dev(Path::new(&parent_of(src))) != dev(&app.data) || cfg!(target_os = "android") {
+            if let Some(v) = crate::platform::volumes().into_iter().filter(|v| v.0 != "/" && is_within(src, &v.0)).max_by_key(|v| v.0.len()) {
+                let v = format!("{}/.sadrana-vault", v.0);
+                if fs::create_dir_all(&v).is_ok() {
+                    // הגלריה אינה מציגה קבצים מסל השחזור
+                    let _ = fs::write(format!("{v}/.nomedia"), "");
+                    return v;
+                }
             }
         }
     }

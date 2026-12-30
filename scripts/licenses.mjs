@@ -3,9 +3,9 @@ import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 const root = join(import.meta.dirname, "..");
-const T = "x86_64-pc-windows-gnu";
+const T = process.argv[3] || "x86_64-pc-windows-gnu", PKG = process.argv[4] || "sadrana";
 const meta = JSON.parse(execSync(`cargo metadata --format-version 1 --locked --filter-platform ${T}`, { cwd: root, maxBuffer: 1 << 28 }));
-const used = new Set(execSync(`cargo tree -p sadrana --target ${T} -e normal --prefix none --format "{p}"`, { cwd: root, maxBuffer: 1 << 26 }).toString().split("\n").map((l) => l.split(" ").slice(0, 2).join(" ")));
+const used = new Set(execSync(`cargo tree -p ${PKG} --target ${T} -e normal --prefix none --format "{p}"`, { cwd: root, maxBuffer: 1 << 26 }).toString().split("\n").map((l) => l.split(" ").slice(0, 2).join(" ")));
 const texts = new Map(), add = (who, t) => { const k = t.replace(/\s+/g, " ").trim(); texts.has(k) ? texts.get(k).who.push(who) : texts.set(k, { who: [who], t: t.trim() }); };
 const list = [];
 for (const p of meta.packages) {

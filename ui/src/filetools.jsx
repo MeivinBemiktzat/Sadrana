@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, base, count, fail, go, job, nFiles, num, on, parent, PDF, run, sep, store, toast } from "./lib.js";
+import { PDF, api, base, copyText, count, fail, go, job, nFiles, num, on, parent, run, sep, store, toast } from "./lib.js";
 import { Btn, Check, dialog, Field, FolderInput, I, Load, Modal, openFile, Path, prompt, reviewPlan, Select, Table, TagInput, undo } from "./ui.jsx";
 
 const IMG = /^(jpe?g|png|gif|webp|bmp|tiff?)$/;
@@ -74,7 +74,7 @@ export const convertTool = (files) => dialog(({ close }) => {
 });
 
 /* ---------- תוכן ---------- */
-const needAi = () => { if (store.boot.ai_ready) return true; toast("הפעולה הזו דורשת חיבור ל-Gemini", "info", ["חיבור", () => go("settings", { tab: "ai" })]); return false; };
+const needAi = () => { if (store.boot.ai_ready) return true; if (store.boot.local.on) { toast("המודל המקומי אינו זמין. בדקו אותו בהגדרות", "info", ["הגדרות", () => go("settings", { tab: "ai" })]); return false; } toast("הפעולה הזו דורשת חיבור ל-Gemini", "info", ["חיבור", () => go("settings", { tab: "ai" })]); return false; };
 const waitDlg = (title, name, text, p) => { dialog(({ close }) => { useEffect(() => { p.finally(() => close()).catch(() => {}); }, []); return <Modal title={title} close={() => close()}><Busy name={name} text={text} /><p class="muted">אפשר לסגור את החלון. העבודה תימשך ברקע.</p></Modal>; }); return p; };
 export async function smartRename(files) {
   if (!needAi()) return;
@@ -90,7 +90,7 @@ export async function readText(files) {
   try {
     const r = await waitDlg("קריאת טקסט", "read_text", "הטקסט נקרא מהקבצים", job("read_text", { paths: files.map((f) => f.path) }));
     await dialog(({ close }) => (
-      <Modal title="הטקסט שנקרא" sub="הטקסט נשמר במחשב, ומעכשיו אפשר למצוא את הקובץ לפיו בחיפוש" wide="mid" close={() => close()} foot={<><Btn kind="pri" icon="copy" onClick={() => navigator.clipboard.writeText(r.items.map((x) => x.text).join("\n\n")).then(() => toast("הועתק"), () => toast("ההעתקה נכשלה", "bad"))}>העתקה</Btn><Btn onClick={() => close()}>סגירה</Btn></>}>
+      <Modal title="הטקסט שנקרא" sub="הטקסט נשמר במחשב, ומעכשיו אפשר למצוא את הקובץ לפיו בחיפוש" wide="mid" close={() => close()} foot={<><Btn kind="pri" icon="copy" onClick={() => copyText(r.items.map((x) => x.text).join("\n\n")).then(() => toast("הועתק"), () => toast("ההעתקה נכשלה", "bad"))}>העתקה</Btn><Btn onClick={() => close()}>סגירה</Btn></>}>
         {r.items.map((x) => <section key={x.path}>{r.items.length > 1 && <h4 dir="auto">{base(x.path)}</h4>}{x.text ? <pre class="sel" dir="auto">{x.text}</pre> : <p class="muted">לא נמצא טקסט בקובץ</p>}</section>)}
         {r.errors.map((x) => <p class="t-bad" key={x.path}><bdi>{base(x.path)}</bdi>: {x.error}</p>)}
       </Modal>

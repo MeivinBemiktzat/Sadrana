@@ -1,5 +1,5 @@
 //! שער הפקודות של הממשק.
-use crate::{agent, ai, automations, backup, dups, extract, flow, kinds, media, ops, pdf, projects, reports, safe, scan, search, sheet, tasks, update, util::*, App};
+use crate::{agent, ai, automations, backup, dups, extract, flow, kinds, local, media, ops, pdf, platform, projects, reports, safe, scan, search, sheet, tasks, update, util::*, App};
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -17,6 +17,18 @@ pub trait Shell: Send + Sync {
     fn install(&self, path: &str, silent: bool) -> R<()>;
     /// סגירת חלון החיפוש המהיר, או מעבר ממנו לחלון הראשי
     fn quick(&self, _open_main: bool) {}
+    /// מה המעטפת תומכת בו, ומצב ההרשאות שלה
+    fn features(&self) -> Value {
+        json!({})
+    }
+    /// פעולה ייחודית למערכת, כמו בקשת הרשאה
+    fn command(&self, _name: &str) -> R<Value> {
+        Err("הפעולה אינה זמינה במערכת הזו".into())
+    }
+    /// הקלטה מהמיקרופון. start מתחיל, stop מחזיר את ההקלטה וסוגה, cancel מבטל
+    fn record(&self, _op: &str) -> R<Option<(Vec<u8>, String)>> {
+        Err("ההקלטה אינה זמינה במערכת הזו".into())
+    }
 }
 
 pub struct Reply {
@@ -25,7 +37,7 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice", "theme", "accent", "font_size", "home_cards", "tour_done", "lang", "ocr_engine", "ocr_auto", "transcribe_auto", "voice", "hotkey", "context_menu", "lock_idle", "limit_day", "limit_month", "sensitive_scan", "update_check"];
+const SETTINGS: &[&str] = &["model", "exclude", "ai_private", "ai_content", "semantic_cloud", "notifications", "automations_paused", "keep_tray", "onboarded", "minimized_notice", "theme", "accent", "font_size", "home_cards", "tour_done", "lang", "ocr_engine", "ocr_auto", "transcribe_auto", "voice", "hotkey", "context_menu", "lock_idle", "limit_day", "limit_month", "sensitive_scan", "update_check", "ai_source", "local_ctx", "local_unload"];
 /// הגדרות מראה בלבד, שמותר למסך הנעילה להכיר.
 const LOOK: &[&str] = &["theme", "accent", "font_size", "lang"];
 
@@ -108,7 +120,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
                 set.insert(k.to_string(), app.db.get(k).unwrap_or(Value::Null));
             }
             Ok(json!({
-                "version": env!("CARGO_PKG_VERSION"), "settings": set, "has_key": ai::key(app).is_some(), "ai_ready": ai::ready(app), "models": ai::models_view(app),
+                "version": env!("CARGO_PKG_VERSION"), "settings": set, "has_key": ai::key(app).is_some(), "os": platform::OS, "os_name": platform::NAME, "features": sh.features(), "local": local::view(app), "ai_ready": ai::ready(app), "models": ai::models_view(app),
                 "kinds": kinds::KINDS.iter().map(|k| json!({"id": k.0, "label": k.1})).chain([json!({"id": "other", "label": "אחר"})]).collect::<Vec<_>>(),
                 "steps": flow::STEPS.iter().map(|x| x.0).collect::<Vec<_>>(), "places": search::places(app), "roots": app.db.rows("SELECT * FROM roots ORDER BY path", [])?,
                 "index": &*app.index.lock().unwrap(), "pending": app.db.one::<i64>("SELECT count(*) FROM plans WHERE status='pending'", [])?, "sep": std::path::MAIN_SEPARATOR.to_string(),
@@ -134,7 +146,13 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             let v = if matches!(k.as_str(), "exclude" | "ai_private") { json!(a["value"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|p| search::resolve_folder(app, p)).collect::<Vec<_>>()) } else { a["value"].clone() };
             // הגדרה שמערכת ההפעלה סירבה לה אינה נשמרת כאילו הצליחה
             sh.apply(&k, &v)?;
+            if k == "ai_source" && v == "local" && !local::ready(app) {
+                return Err("יש לבחור קודם קובץ מודל מקומי".into());
+            }
             app.db.set(&k, &v)?;
+            if k == "ai_source" || k == "local_ctx" {
+                std::thread::spawn(local::stop);
+            }
             if k == "sensitive_scan" && v == true {
                 let _ = bg(app, "sensitive", |app| safe::scan(app));
             }
@@ -159,6 +177,23 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
                 let _ = bg(app, "models", |app| ai::sync_models(app, true).map(|_| Value::Null).map_err(|e| e.text));
             }
             Ok(r)
+        }
+        "local_choose" => local::choose(app, &s("path")),
+        "local_test" => bg(app, "local_test", |app| local::test(app)),
+        "local_stop" => {
+            local::stop();
+            Ok(local::view(app))
+        }
+        "shell" => sh.command(&s("name")),
+        "record" => {
+            let r = sh.record(&s("op"))?;
+            match r {
+                Some((b, mime)) => {
+                    let t = media::voice(app, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b), &mime)?;
+                    Ok(json!({"text": t}))
+                }
+                None => ok,
+            }
         }
         "models" => Ok(ai::models_view(app)),
         "models_refresh" => bg(app, "models", |app| ai::sync_models(app, true).map(|_| Value::Null).map_err(|e| e.text)),
@@ -367,7 +402,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
             app.db.exec("DELETE FROM messages WHERE conv_id=?1", [id()?])?;
             app.db.exec("DELETE FROM conversations WHERE id=?1", [id()?]).map(|_| json!({}))
         }
-        "voice" => Ok(json!({"text": media::voice(app, a["audio"].as_str().unwrap_or(""))?})),
+        "voice" => Ok(json!({"text": media::voice(app, a["audio"].as_str().unwrap_or(""), "audio/wav")?})),
         // תוכן: זיהוי טקסט, שמות וטבלאות
         "read_text" => {
             let p = paths();
@@ -491,7 +526,7 @@ fn cmd(app: &Arc<App>, sh: &dyn Shell, c: &str, a: &Value) -> R<Value> {
         "update_install" => {
             // רק קובץ שהורד ואומת כאן
             let p = clean_path(&s("path"));
-            if !is_within(&p, &app.data.join("updates").to_string_lossy()) || ext_of(&p) != "exe" {
+            if !is_within(&p, &app.data.join("updates").to_string_lossy()) || !["exe", "dmg", "deb", "rpm", "appimage", "apk"].contains(&ext_of(&p).as_str()) {
                 return Err("קובץ ההתקנה אינו מוכר".into());
             }
             sh.install(&p, a["silent"] == true).map(|_| json!({}))

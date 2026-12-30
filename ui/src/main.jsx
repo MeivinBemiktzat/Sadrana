@@ -2,7 +2,7 @@ import "./style.css";
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ask, count, go, link, num, nFiles, pump, reboot, route, run, store, touch, useStore } from "./lib.js";
-import { Btn, Dialogs, FileIcon, I, Load, Path, showFile, Toasts } from "./ui.jsx";
+import { Btn, dialog, Dialogs, FileIcon, I, Load, Modal, Path, Pill, showFile, Toasts } from "./ui.jsx";
 import { parent } from "./lib.js";
 import Home from "./pages/home.jsx";
 import Chat from "./pages/chat.jsx";
@@ -56,7 +56,7 @@ function Search() {
   return (
     <div class="search" ref={box}>
       <I n="magnifying-glass" /><input ref={inp} value={t} placeholder="חיפוש קבצים, תוכן ונושאים, או שאלה לסדרנא" aria-label="חיפוש מרכזי" onFocus={() => setOpen(true)} onInput={(e) => { setT(e.currentTarget.value); setOpen(true); setI(-1); }} onKeyDown={key} />
-      {t ? <button type="button" class="x" aria-label="ניקוי" onClick={() => { setT(""); inp.current.focus(); }}><I n="x" s={16} /></button> : <kbd dir="ltr">Ctrl K</kbd>}
+      {t ? <button type="button" class="x" aria-label="ניקוי" onClick={() => { setT(""); inp.current.focus(); }}><I n="x" s={16} /></button> : <kbd dir="ltr">{store.boot?.os === "mac" ? "Cmd K" : "Ctrl K"}</kbd>}
       {open && t.trim() && (
         <div class="drop">
           {r?.understood?.length > 0 && <div class="under">{r.understood.map((u) => <span key={u}>{u}</span>)}</div>}
@@ -86,6 +86,18 @@ function Status() {
   return <div class="stat"><span><I n="check-circle" s={16} />האינדקס מעודכן</span></div>;
 }
 
+/* במסך צר מוצגים ארבעת המסכים העיקריים, והשאר תחת "עוד" */
+const PHONE = ["home", "chat", "files", "automations"];
+const moreMenu = () => dialog(({ close }) => <Modal title="עוד" close={() => close()}><div class="morelist">{NAV.filter((n) => !PHONE.includes(n.id)).map((n) => <a key={n.id} href={link(n.id)} onClick={() => close()}><I n={n.icon} s={24} />{n.t}{n.id === "history" && store.boot.pending > 0 && <Pill tone="info">{num(store.boot.pending)}</Pill>}</a>)}</div><Status /></Modal>);
+/* כפתור החזרה באנדרואיד: סוגר תפריט או חלון, ואז חוזר במסכים */
+window.sadranaBack = () => {
+  const open = document.querySelector(".menu,.modal,.tour,.chat aside.show");
+  if (!open) return false;
+  if (open.matches("aside")) document.querySelector(".listbtn")?.click();
+  else (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  return true;
+};
+
 function App() {
   const s = useStore();
   const [r, setR] = useState(route());
@@ -103,16 +115,17 @@ function App() {
       <nav aria-label="ניווט ראשי">
         <a class="brand" href="#/home"><img src="/logo.png" width="34" height="34" alt="" /><span>סדרנא</span></a>
         <div class="links">{NAV.map((n) => (
-          <a key={n.id} href={link(n.id)} aria-current={cur === n ? "page" : undefined} title={n.t} class={"nv" + (n.id === "settings" ? " last" : "")}><I n={cur === n ? n.icon + "-fill" : n.icon} s={22} /><span class="nt">{n.t}</span>
+          <a key={n.id} href={link(n.id)} aria-current={cur === n ? "page" : undefined} title={n.t} class={"nv" + (n.id === "settings" ? " last" : "") + (PHONE.includes(n.id) ? " main" : "")}><I n={cur === n ? n.icon + "-fill" : n.icon} s={22} /><span class="nt">{n.t}</span>
             {n.id === "history" && s.boot.pending > 0 && <b title="ממתינות לאישור">{num(s.boot.pending)}</b>}</a>
-        ))}</div>
+        ))}
+          <button type="button" class="nv more" aria-current={PHONE.includes(cur.id) ? undefined : "page"} onClick={moreMenu}><I n="dots-three-outline" s={22} /><span class="nt">עוד</span>{s.boot.pending > 0 && <b>{num(s.boot.pending)}</b>}</button></div>
         <Status />
       </nav>
       <div class="col">
         <div class="top"><Search />
           {s.boot.update?.available && <button type="button" class="chip info" onClick={updateDialog}><I n="download-simple" s={16} />גרסה {s.boot.update.available.version} זמינה</button>}
           {s.boot.settings.automations_paused === true && <button type="button" class="chip warn" onClick={() => run("setting", { key: "automations_paused", value: false }, "האוטומציות פעילות")}><I n="pause" s={16} />האוטומציות מושהות</button>}
-          {!s.boot.has_key ? <a class="chip" href={link("settings", { tab: "ai" })}><I n="plugs" s={16} />חיבור Gemini</a> : !s.boot.ai_ready ? <a class="chip warn" href={link("settings", { tab: "ai" })}><I n="warning" s={16} />Gemini אינו זמין</a> : <a class="chip good" href={link("settings", { tab: "ai" })} title="המודל הפעיל"><I n="plugs-connected" s={16} /><bdi>{s.boot.models.models.find((m) => m.id === s.boot.models.selected)?.name || "Gemini"}</bdi></a>}
+          {s.boot.local.on ? <a class={"chip " + (s.boot.ai_ready ? "good" : "warn")} href={link("settings", { tab: "ai" })} title="המודל הפעיל"><I n={s.boot.ai_ready ? "cpu" : "warning"} s={16} /><bdi>{s.boot.ai_ready ? s.boot.local.model.name : "המודל המקומי אינו זמין"}</bdi></a> : !s.boot.has_key ? <a class="chip" href={link("settings", { tab: "ai" })}><I n="plugs" s={16} />חיבור Gemini</a> : !s.boot.ai_ready ? <a class="chip warn" href={link("settings", { tab: "ai" })}><I n="warning" s={16} />Gemini אינו זמין</a> : <a class="chip good" href={link("settings", { tab: "ai" })} title="המודל הפעיל"><I n="plugs-connected" s={16} /><bdi>{s.boot.models.models.find((m) => m.id === s.boot.models.selected)?.name || "Gemini"}</bdi></a>}
           {s.boot.has_lock && <Btn icon="lock" kind="ghost" title="נעילת סדרנא" onClick={() => api("lock_now")} />}
         </div>
         <main ref={main} class={"p-" + cur.id}><cur.C key={cur.id} q={r.q} /></main>

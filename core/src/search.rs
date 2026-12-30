@@ -425,7 +425,10 @@ pub fn drives() -> Vec<Value> {
 }
 #[cfg(not(windows))]
 pub fn drives() -> Vec<Value> {
-    vec![json!({"path": "/", "name": "מערכת הקבצים", "place": "drive", "dir": true})]
+    crate::platform::volumes().into_iter().map(|(p, n, usb)| {
+        let (free, total) = crate::platform::space(&p).unzip();
+        json!({"path": p, "name": n, "place": if usb { "usb" } else { "drive" }, "dir": true, "total": total, "free": free})
+    }).collect()
 }
 
 pub fn folder_summary(app: &App, path: &str) -> R<Value> {
@@ -458,5 +461,5 @@ pub fn drive_letters() -> Vec<String> {
 }
 #[cfg(not(windows))]
 pub fn drive_letters() -> Vec<String> {
-    vec!["/".into()]
+    crate::platform::volumes().into_iter().map(|v| v.0).collect()
 }

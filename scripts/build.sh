@@ -12,6 +12,8 @@ cp target/$T/release/sadrana.exe "$BIN/"
 LOADER=$(find target/$T/release "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*x64*' -name WebView2Loader.dll -print -quit)
 [ -n "$LOADER" ] || { echo "WebView2Loader.dll לא נמצא" >&2; exit 1; }
 cp "$LOADER" "$BIN/"
+[ -f target/engine-out/windows/llama-server.exe ] || scripts/engine.sh windows
+mkdir -p "$BIN/engine"; cp target/engine-out/windows/* "$BIN/engine/"
 node scripts/licenses.mjs "$BIN/licenses.txt"
 python3 scripts/side.py "$BIN/side.bmp"
 (cd installer && makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$V" -DBIN="$BIN" -DART="$BIN" -DOUT="../dist/Sadrana-Setup-$V.exe" sadrana.nsi)

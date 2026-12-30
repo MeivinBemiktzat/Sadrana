@@ -1,0 +1,3 @@
+-keep class io.sadrana.app.Core { *; }
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keep class com.googlecode.** { *; }

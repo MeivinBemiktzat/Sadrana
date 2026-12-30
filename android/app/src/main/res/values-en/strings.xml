@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Sadrana</string><string name="quick">Quick search</string><string name="chat">Chat with Sadrana</string>
+    <string name="do_ask">Sadrana: ask about the file</string><string name="do_rename">Sadrana: name by content</string><string name="do_read">Sadrana: read text</string><string name="do_tools">Sadrana: PDF and convert</string><string name="do_private">Sadrana: mark as private</string>
+    <string name="on">Sadrana is running</string><string name="on_text">Automations and indexing are active</string><string name="off_text">Automations are paused</string>
+    <string name="pause">Pause automations</string><string name="resume">Resume automations</string><string name="quit">Quit</string>
+    <string name="ch_on">Background activity</string><string name="ch_msg">Results and alerts</string>
+</resources>

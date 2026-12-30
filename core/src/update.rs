@@ -12,6 +12,17 @@ fn ver(v: &str) -> Option<(u32, u32, u32)> {
     let r = (p.next()??, p.next()??, p.next()??);
     p.next().is_none().then_some(r)
 }
+/// קובץ ההתקנה שמתאים למערכת הנוכחית, מתוך קובצי המהדורה.
+fn ours(n: &str) -> bool {
+    let n = n.to_lowercase();
+    let arm = cfg!(target_arch = "aarch64");
+    if cfg!(target_os = "linux") {
+        // קובץ AppImage מחליף את עצמו; התקנה דרך מנהל החבילות מתעדכנת בחבילה מאותו סוג
+        let kind = if std::env::var_os("APPIMAGE").is_some() { ".appimage" } else if std::path::Path::new("/usr/bin/rpm").exists() && !std::path::Path::new("/usr/bin/dpkg").exists() { ".rpm" } else { ".deb" };
+        return n.ends_with(kind) && (n.contains("arm64") || n.contains("aarch64")) == arm;
+    }
+    n.ends_with(if cfg!(windows) { ".exe" } else if cfg!(target_os = "macos") { ".dmg" } else { ".apk" })
+}
 fn newer(a: &str) -> bool {
     ver(a) > ver(env!("CARGO_PKG_VERSION"))
 }
@@ -33,7 +44,7 @@ pub fn check(app: &App) -> R<Value> {
         return Err(net.into());
     }
     app.db.set("update_ts", &now().into())?;
-    let a = v["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(".exe"))).cloned().unwrap_or_default();
+    let a = v["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| ours(n))).cloned().unwrap_or_default();
     let sha = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("").to_lowercase();
     if newer(&tag) {
         let first = app.db.get("update").is_none_or(|u| u["version"] != tag.as_str());
@@ -58,11 +69,11 @@ pub fn download(app: &App) -> R<String> {
     let dir = app.data.join("updates");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| io_he(&e))?;
-    let f = dir.join(format!("Sadrana-Setup-{}.exe", u["version"].as_str().unwrap_or("")));
+    let f = dir.join(safe_name(url.rsplit('/').next().unwrap_or("update")));
     let r = ai::agent(local)?.get(url).timeout(Duration::from_secs(1200)).call().map_err(|_| "ההורדה נכשלה. ודאו שהכתובות github.com ו-githubusercontent.com פתוחות בסינון".to_string())?;
     let total = u["size"].as_u64().unwrap_or(1) as usize;
     let mut o = std::fs::File::create(&f).map_err(|e| io_he(&e))?;
-    let mut rd = r.into_reader().take(200 << 20);
+    let mut rd = r.into_reader().take(400 << 20);
     let (mut b, mut n, mut h) = (vec![0u8; 1 << 16], 0usize, Sha256::new());
     loop {
         let k = rd.read(&mut b).map_err(|_| "ההורדה נקטעה. אפשר לנסות שוב".to_string())?;

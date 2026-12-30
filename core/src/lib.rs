@@ -10,9 +10,11 @@ pub mod extract;
 pub mod flow;
 pub mod i18n;
 pub mod kinds;
+pub mod local;
 pub mod media;
 pub mod ops;
 pub mod pdf;
+pub mod platform;
 pub mod projects;
 pub mod reports;
 pub mod safe;
@@ -95,6 +97,7 @@ pub struct App {
 impl App {
     pub fn open(o: Options) -> R<Arc<App>> {
         std::fs::create_dir_all(&o.data).map_err(|e| io_he(&e))?;
+        secret::set_dir(&o.data);
         let db = db::Db::open(o.data.join("sadrana.db"))?;
         // פעולות שנקטעו בכיבוי פתאומי
         db.exec("UPDATE operations SET status='failed',error='הפעולה נקטעה' WHERE status='running'", [])?;
@@ -159,6 +162,9 @@ impl App {
                 if n % 10 == 5 {
                     tasks::tick(&a);
                 }
+                if n % 30 == 11 {
+                    local::tick(&a);
+                }
                 if n % 600 == 45 {
                     let _ = reports::snapshot(&a);
                 }
@@ -213,6 +219,7 @@ impl App {
     pub fn stop(&self) {
         self.stopping.store(true, Relaxed);
         self.enqueue(scan::Job::Stop);
+        local::stop();
         self.wake.notify_all();
         // ממתין לסיום פעולה על קבצים שכבר החלה
         let _g = self.op_lock.lock();
@@ -316,13 +323,15 @@ impl App {
 }
 
 fn system_folders() -> Vec<(String, String, String)> {
+    // ב-Linux ייתכן שהתיקיות קיימות אך לא הוגדרו במערכת
+    let home = |n: &str| dirs::home_dir().map(|h| h.join(n)).filter(|p| p.is_dir());
     [
-        ("downloads", "ההורדות", dirs::download_dir()),
-        ("documents", "המסמכים", dirs::document_dir()),
-        ("desktop", "שולחן העבודה", dirs::desktop_dir()),
-        ("pictures", "התמונות", dirs::picture_dir()),
-        ("music", "המוזיקה", dirs::audio_dir()),
-        ("videos", "הסרטונים", dirs::video_dir()),
+        ("downloads", "ההורדות", dirs::download_dir().or_else(|| home("Downloads"))),
+        ("documents", "המסמכים", dirs::document_dir().or_else(|| home("Documents"))),
+        ("desktop", "שולחן העבודה", dirs::desktop_dir().or_else(|| home("Desktop"))),
+        ("pictures", "התמונות", dirs::picture_dir().or_else(|| home("Pictures"))),
+        ("music", "המוזיקה", dirs::audio_dir().or_else(|| home("Music"))),
+        ("videos", "הסרטונים", dirs::video_dir().or_else(|| home("Videos"))),
     ]
     .into_iter()
     .filter_map(|(a, b, p)| p.map(|p| (a.to_string(), b.to_string(), p.to_string_lossy().to_string())))

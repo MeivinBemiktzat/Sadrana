@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { dayShort, KIND, kindColor, kindHe, num, nFiles, OTHER, size } from "./lib.js";
+import { dayShort, KIND, kindColor, kindHe, num, nFiles, OTHER, size, LRI, PDI } from "./lib.js";
 import { I } from "./ui.jsx";
 import { en } from "./i18n.js";
 
@@ -78,7 +78,7 @@ export function Time({ rows, series, kind = "line", fmt = num, h = 200, bytes })
       ) : (
         <div class="plot">
           <svg width={w} height={h} onMouseMove={move} onMouseLeave={() => setAt(null)} role="img" aria-label={series.map((s) => s.t).join(", ") + " לאורך זמן"}>
-            {[0, 0.25, 0.5, 0.75, 1].map((f) => <g key={f}><line x1={L} x2={w - 8} y1={Y(top * f)} y2={Y(top * f)} class="grid" /><text x={L - 8} y={Y(top * f) + 4} text-anchor="end" direction="ltr">{fmt(top * f).replace(/[\u2066\u2069]/g, "")}</text></g>)}
+            {[0, 0.25, 0.5, 0.75, 1].map((f) => <g key={f}><line x1={L} x2={w - 8} y1={Y(top * f)} y2={Y(top * f)} class="grid" /><text x={L - 8} y={Y(top * f) + 4} text-anchor="end" direction="ltr">{fmt(top * f).replace(/[${LRI}${PDI}]/g, "")}</text></g>)}
             {rows.map((r, i) => i % step === 0 && <text key={i} x={X(i)} y={h - 6} text-anchor="middle" direction={en ? "ltr" : "rtl"}>{dayShort(r.day)}</text>)}
             {kind === "line" ? series.map((s) => <g key={s.k}>
               <path d={rows.map((r, i) => `${i ? "L" : "M"}${X(i)},${Y(r[s.k] || 0)}`).join("")} fill="none" stroke={s.c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />

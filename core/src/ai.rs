@@ -1,5 +1,5 @@
 //! חיבור ל-Google Gemini: רשימת מודלים דינמית, Interactions API, הטמעות ותיאור תמונות.
-use crate::{extract, util::*, App};
+use crate::{extract, local, util::*, App};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ impl From<AiErr> for String {
     }
 }
 impl AiErr {
-    fn local(t: &str, code: &str) -> AiErr {
+    pub fn local(t: &str, code: &str) -> AiErr {
         AiErr { code: code.into(), status: 0, text: t.into(), raw: String::new() }
     }
 }
@@ -30,6 +30,9 @@ pub fn model(app: &App) -> Option<String> {
     app.db.get("model").and_then(|v| v.as_str().map(String::from)).filter(|m| !m.is_empty())
 }
 pub fn ready(app: &App) -> bool {
+    if local::on(app) {
+        return local::ready(app);
+    }
     key(app).is_some() && model(app).is_some()
 }
 
@@ -48,12 +51,24 @@ fn he_error(status: u16, code: &str, raw: &str) -> String {
     }
 }
 
+/// מאגר התעודות של המערכת – תומך גם ברשתות עם תעודת סינון מקומית.
+#[cfg(not(target_os = "android"))]
+fn tls() -> Option<std::sync::Arc<native_tls::TlsConnector>> {
+    native_tls::TlsConnector::new().ok().map(std::sync::Arc::new)
+}
+/// באנדרואיד התעודות מגיעות מהמכשיר, כולל תעודת סינון שהמשתמש התקין. מכשיר ישן מקבל גם רשימה עדכנית.
+#[cfg(target_os = "android")]
+#[allow(deprecated)]
+fn tls() -> Option<std::sync::Arc<std::sync::Arc<rustls::ClientConfig>>> {
+    let mut r = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    r.add_parsable_certificates(crate::platform::host().map(|h| h.certs()).unwrap_or_default().into_iter().map(rustls::pki_types::CertificateDer::from));
+    let c = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().ok()?;
+    Some(std::sync::Arc::new(std::sync::Arc::new(c.with_root_certificates(r).with_no_client_auth())))
+}
 pub fn agent(local: bool) -> R<&'static ureq::Agent> {
     static A: [std::sync::OnceLock<Option<ureq::Agent>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     A[local as usize].get_or_init(|| {
-        // מאגר התעודות של Windows – תומך גם ברשתות עם תעודת סינון מקומית
-        let tls = native_tls::TlsConnector::new().ok()?;
-        Some(ureq::AgentBuilder::new().tls_connector(std::sync::Arc::new(tls)).try_proxy_from_env(!local).timeout_connect(Duration::from_secs(12)).timeout(Duration::from_secs(180)).user_agent("Sadrana").build())
+        Some(ureq::AgentBuilder::new().tls_connector(tls()?).try_proxy_from_env(!local).timeout_connect(Duration::from_secs(12)).timeout(Duration::from_secs(180)).user_agent("Sadrana").build())
     })
     .as_ref()
     .ok_or("לא ניתן לאתחל חיבור מאובטח".into())
@@ -84,7 +99,7 @@ fn http_in(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>,
         Err(ureq::Error::Transport(t)) => {
             let m = t.to_string().to_lowercase();
             if m.contains("certificate") || m.contains("tls") || m.contains("ssl") {
-                return Err(AiErr::local("החיבור המאובטח ל-Gemini נכשל. אם יש במחשב סינון אינטרנט, ודאו שתעודת האבטחה שלו מותקנת ב-Windows ושהכתובת generativelanguage.googleapis.com פתוחה", "offline"));
+                return Err(AiErr::local("החיבור המאובטח ל-Gemini נכשל. אם יש סינון אינטרנט, ודאו שתעודת האבטחה שלו מותקנת במערכת ההפעלה ושהכתובת generativelanguage.googleapis.com פתוחה", "offline"));
             }
             let to = m.contains("timed out") || m.contains("timeout");
             Err(AiErr::local(if to { "Gemini לא השיב בזמן. נסו שוב. אם זה חוזר, ייתכן שסינון האינטרנט אינו מאפשר גישה לכתובת generativelanguage.googleapis.com" } else { "אין חיבור לשירות Gemini. בדקו את החיבור לאינטרנט – הפעולות המקומיות ממשיכות לעבוד" }, if to { "timeout" } else { "offline" }))
@@ -94,6 +109,9 @@ fn http_in(app: &App, key: &str, method: &str, path: &str, body: Option<&Value>,
 
 /// העלאה זמנית של קובץ גדול. מחזיר שם וכתובת.
 pub fn upload(app: &App, b: &[u8], mime: &str) -> R<(String, String)> {
+    if local::on(app) {
+        return Err("הקובץ גדול מדי למודל המקומי. אפשר לעבור ל-Gemini בהגדרות".into());
+    }
     let k = key(app).ok_or("כדי להשתמש ב-AI יש להזין מפתח API במסך ההגדרות")?;
     limit_ok(app)?;
     let a = agent(app.gemini_base.starts_with("http://127.0.0.1"))?;
@@ -135,7 +153,7 @@ pub fn transient(e: &str) -> bool {
 
 /// שימוש ומגבלות, בטוקנים.
 pub fn usage(app: &App) -> Value {
-    let sum = |from: i64| app.db.one::<i64>("SELECT coalesce(sum(tokens_in+tokens_out),0) FROM ai_log WHERE ts>=?1", [from]).unwrap_or(0);
+    let sum = |from: i64| app.db.one::<i64>("SELECT coalesce(sum(tokens_in+tokens_out),0) FROM ai_log WHERE ts>=?1 AND model NOT LIKE 'local:%'", [from]).unwrap_or(0);
     let l = local(now());
     let at = |d: chrono::NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).earliest()).map(|d| d.timestamp()).unwrap_or(0);
     let d = l.date_naive();
@@ -395,9 +413,18 @@ fn log(app: &App, purpose: &str, model: &str, v: &Value, t: Instant, err: Option
 
 /// קריאה ל-Gemini. store=false: Google לא שומרת את השיחה לצורך המשך.
 pub fn interact(app: &App, purpose: &str, mut body: Value, shared: &[String]) -> Result<Value, AiErr> {
+    if local::on(app) {
+        let t = Instant::now();
+        let m = format!("local:{}", local::name(app));
+        let r = if local::ready(app) { local::interact(app, &body) } else { Err(AiErr::local("לא נבחר מודל מקומי, או שהקובץ שלו הוזז. יש לבחור מודל במסך ההגדרות", "no_model")) };
+        // המידע לא יצא מהמכשיר, ולכן לא נרשם מידע ששותף
+        log(app, purpose, &m, r.as_ref().unwrap_or(&Value::Null), t, r.as_ref().err().map(|e| e.text.as_str()), &[], 0);
+        return r;
+    }
     let k = key(app).ok_or_else(|| AiErr::local("כדי להשתמש ב-AI יש להזין מפתח API במסך ההגדרות", "no_key"))?;
     let m = model(app).ok_or_else(|| AiErr::local("לא נבחר מודל. יש לבחור מודל במסך ההגדרות", "no_model"))?;
     limit_ok(app)?;
+    body.as_object_mut().map(|b| b.remove("conv"));
     body["model"] = m.clone().into();
     body["store"] = false.into();
     let bytes = body.to_string().len();
@@ -522,7 +549,7 @@ fn embed(app: &App, text: &str) -> Result<Vec<f32>, AiErr> {
 }
 
 pub fn semantic_on(app: &App) -> bool {
-    app.db.get("semantic_cloud").is_some_and(|v| v == true) && content_allowed(app) && key(app).is_some()
+    !local::on(app) && app.db.get("semantic_cloud").is_some_and(|v| v == true) && content_allowed(app) && key(app).is_some()
 }
 
 /// הטמעת מסמכים שטרם הוטמעו (רק אם המשתמש הפעיל חיפוש סמנטי בענן).

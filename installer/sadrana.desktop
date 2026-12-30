@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Sadrana
+Name[he]=סדרנא
+GenericName=File manager and assistant
+GenericName[he]=ניהול קבצים וידע
+Comment=Find, organize and automate your files
+Comment[he]=חיפוש, סידור ואוטומציות לקבצים
+Exec=sadrana
+Icon=sadrana
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=files;search;automation;קבצים;חיפוש;
+StartupWMClass=sadrana
+Actions=quick;
+
+[Desktop Action quick]
+Name=Quick search
+Name[he]=חיפוש מהיר
+Exec=sadrana --quick

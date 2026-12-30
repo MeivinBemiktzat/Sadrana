@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ago, api, ask, base, CHANGE, count, date, dateTime, fail, go, hasThumb, KIND, kindHe, link, num, nFiles, OPS, parent, run, sep, size, store, thumb, toast, useData, useStore } from "../lib.js";
+import { ago, api, ask, base, CHANGE, count, date, dateTime, fail, go, hasThumb, KIND, kindHe, link, num, nFiles, OPS, parent, run, sep, size, store, thumb, toast, useData, useStore, revealText } from "../lib.js";
 import { Btn, Check, confirm, dialog, Empty, Field, FileIcon, FileLine, FolderInput, I, Load, Menu, Modal, openFile, Path, pickFolder, Pill, placeIcon, prompt, propose, reveal, Select, setFileDialog, showFile, Switch, Tabs, TagInput, View } from "../ui.jsx";
 import { Shelf } from "../charts.jsx";
 import { asFile, toolItems } from "../filetools.jsx";
@@ -38,7 +38,7 @@ export const actions = {
   describe: (v) => run("describe", { paths: v.filter((f) => f.kind === "image").map((f) => f.path) }, "ניתוח התמונות התחיל. התיאורים יתווספו לחיפוש"),
 };
 const fileMenu = (f, after) => [
-  !f.dir && ["info", "פרטים וקשרים", () => showFile(f)], ["arrow-square-out", "פתיחה", () => (f.dir === true ? go("files", { path: f.path }) : openFile(f.path))], ["folder-open", "הצגה בסייר Windows", () => reveal(f.path)], "-",
+  !f.dir && ["info", "פרטים וקשרים", () => showFile(f)], ["arrow-square-out", "פתיחה", () => (f.dir === true ? go("files", { path: f.path }) : openFile(f.path))], ["folder-open", revealText(), () => reveal(f.path)], "-",
   ["arrow-bend-up-left", "העברה", () => actions.move([f]).then(after)], ["copy", "העתקה", () => actions.move([f], "copy").then(after)], ["pencil-simple", "שינוי שם", () => actions.rename(f).then(after)],
   f.ext === "zip" ? ["package", "חילוץ", () => actions.unzip(f).then(after)] : ["file-zip", "כיווץ", () => actions.zip([f]).then(after)],
   ...(f.dir === true ? [] : ["-", ...toolItems([f.ext == null ? { ...asFile(f.path), ...f } : f], after), "-"]), f.dir !== true && ["tag", "תיוג", () => actions.tag([f]).then(after)], f.dir !== true && ["kanban", "שיוך לפרויקט", () => actions.assign([f]).then(after)], "-", ["trash", "לסל השחזור", () => actions.trash([f]).then(after), "danger"],
@@ -147,7 +147,7 @@ function Browse({ q }) {
       <input class="mini" type="search" placeholder="סינון בתיקייה" value={f} onInput={(e) => setF(e.currentTarget.value)} />
       <Select value={so} set={setSo} aria-label="מיון" options={[["name", "לפי שם"], ["mtime", "לפי תאריך"], ["size", "לפי גודל"], ["kind", "לפי סוג"]]} />{seg}
       <Btn icon="folder-plus" title="תיקייה חדשה" onClick={() => actions.mkdir(path)} /><Btn icon="chart-donut" class={sum ? "on" : ""} onClick={() => setSum(!sum)}>ניתוח</Btn>
-      <Menu items={[["chats", "ארגון התיקייה עם סדרנא", () => { attach([path]); go("chat", { text: "ארגן את התיקייה הזו והצג לי מה ישתנה" }); }], ["squares-four", "מפת גודל", () => go("reports", { tab: "map", path })], ["columns", "השוואה לתיקייה אחרת", () => pickFolder("", "לאיזו תיקייה להשוות?").then((b) => b && go("files", { tab: "compare", a: path, b }))], ["kanban", "הגדרה כפרויקט", () => run("project_save", { name: base(path), roots: [path] }, "הפרויקט נוצר").then((r) => r && go("projects", { id: r.id }))], ["folder-open", "פתיחה בסייר Windows", () => openFile(path)]]} /></div>
+      <Menu items={[["chats", "ארגון התיקייה עם סדרנא", () => { attach([path]); go("chat", { text: "ארגן את התיקייה הזו והצג לי מה ישתנה" }); }], ["squares-four", "מפת גודל", () => go("reports", { tab: "map", path })], ["columns", "השוואה לתיקייה אחרת", () => pickFolder("", "לאיזו תיקייה להשוות?").then((b) => b && go("files", { tab: "compare", a: path, b }))], ["kanban", "הגדרה כפרויקט", () => run("project_save", { name: base(path), roots: [path] }, "הפרויקט נוצר").then((r) => r && go("projects", { id: r.id }))], ["folder-open", ({ windows: "פתיחה בסייר Windows", mac: "פתיחה ב-Finder", linux: "פתיחה במנהל הקבצים", android: "פתיחה באפליקציית הקבצים" })[store.boot.os], () => openFile(path)]]} /></div>
     {d.data && d.data.indexed === false && <div class="note"><I n="info" /><span class="grow">התיקייה אינה מאונדקסת, ולכן אינה נכללת בחיפוש ובדוחות.</span><Btn onClick={() => run("root_add", { path }, "הסריקה התחילה")}>הוספה לאינדקס</Btn></div>}
     <div class={sum ? "split" : ""}>
       <View q={d}>{() => dirs.length + files.length ? <FileList dirs={dirs} files={files} reload={d.reload} view={view} /> : <Empty icon="folder-open" title={f ? "אין פריטים שמתאימים לסינון" : "התיקייה ריקה"} />}</View>

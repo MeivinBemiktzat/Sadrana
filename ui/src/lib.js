@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { en, lang, tr } from "./i18n.js";
+import { en, lang, setSystem, tr } from "./i18n.js";
+
+/* באנדרואיד הבקשות עוברות ישירות לליבה, בלי שרת ובלי פורט פתוח */
+const native = window.SadranaNative, wait = new Map();
+let seq = 0;
+window.sadranaReply = (id, s) => { wait.get(id)?.(JSON.parse(s)); wait.delete(id); };
+const send = (cmd, body) => new Promise((res) => { wait.set(++seq, res); native.post(seq, cmd, JSON.stringify(body)); });
 
 export async function api(cmd, body = {}) {
   let r;
   try {
-    r = await (await fetch("/api/" + cmd, { method: "POST", body: JSON.stringify(body) })).json();
+    r = native ? await send(cmd, body) : await (await fetch("/api/" + cmd, { method: "POST", body: JSON.stringify(body) })).json();
   } catch {
     throw new Error("אין תקשורת עם רכיב הרקע של סדרנא");
   }
@@ -13,7 +19,7 @@ export async function api(cmd, body = {}) {
 }
 
 /* ---------- מצב כללי ואירועים ---------- */
-export const store = { boot: null, index: {}, progress: {}, stages: {}, toasts: [] };
+export const store = { boot: null, index: {}, progress: {}, stages: {}, parts: {}, toasts: [] };
 const subs = new Set();
 const bus = {};
 let queued = false;
@@ -44,6 +50,7 @@ try { look({ ...JSON.parse(localStorage.look || "{}"), lang }); } catch { look({
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => store.boot && look(store.boot.settings));
 export async function reboot() {
   store.boot = await api("boot");
+  setSystem({ os: store.boot.os, name: store.boot.os_name, local: store.boot.local?.on });
   look(store.boot.settings);
   if (!store.boot.locked) store.index = store.boot.index;
   touch();
@@ -58,6 +65,14 @@ export function toast(text, kind = "ok", action) {
 }
 export function dismiss(id) { store.toasts = store.toasts.filter((x) => x.id !== id); touch(); }
 export const fail = (e) => toast(e.message || String(e), "bad");
+export const copyText = (t) => (navigator.clipboard?.writeText(t) || Promise.reject()).catch(() => {
+  const a = document.createElement("textarea");
+  a.value = t; a.style.position = "fixed"; a.style.opacity = "0"; document.body.appendChild(a); a.select();
+  const ok = document.execCommand("copy"); a.remove();
+  if (!ok) throw new Error("copy");
+});
+export const isPhone = () => store.boot?.os === "android";
+export const revealText = () => ({ windows: "הצגה בסייר Windows", mac: "הצגה ב-Finder", linux: "הצגה במנהל הקבצים", android: "הצגה באפליקציית הקבצים" })[store.boot.os];
 export const run = (cmd, body, okText) => api(cmd, body).then((r) => { if (okText) toast(okText); return r; }, (e) => { fail(e); return null; });
 
 /** עבודת רקע: ממתין לסיומה ומחזיר את התוצאה. */
@@ -80,8 +95,8 @@ export async function pump() {
         const d = e.data || {};
         if (e.type === "index") { store.index = d; touch(); }
         if (e.type === "progress") { if (d.done >= d.total) delete store.progress[d.name]; else store.progress[d.name] = d; touch(); }
-        if (e.type === "chat_stage") { store.stages[d.conv] = d.text; touch(); }
-        if (e.type === "chat_done") { delete store.stages[d.conv]; touch(); }
+        if (e.type === "chat_stage") { store.stages[d.conv] = d.text; store.parts[d.conv] = d.part || ""; touch(); }
+        if (e.type === "chat_done") { delete store.stages[d.conv]; delete store.parts[d.conv]; touch(); }
         if (!first) {
           if (e.type === "error") toast(d.text, "bad");
           if (e.type === "notice") toast(d.title ? `${d.title}: ${d.text}` : d.text, "info");
@@ -131,12 +146,14 @@ export const ask = (text, context) => api("chat_send", { text, context }).then((
 /* ---------- עיצוב ערכים ---------- */
 const nf = new Intl.NumberFormat(en ? "en-US" : "he-IL");
 export const num = (n) => nf.format(n || 0);
+// בידוד כיוון הטקסט; רכיבי דפדפן ישנים הופכים את האותיות בתוך תווי הבידוד החדשים
+export const [LRI, PDI] = CSS.supports("inset", "0") ? ["\u2066", "\u2069"] : ["\u202a", "\u202c"];
 export function size(b) {
   b = b || 0;
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (b >= 1024 && i < 4) { b /= 1024; i++; }
-  return `\u2066${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1).replace(/\.0$/, "")} ${u[i]}\u2069`;
+  return `${LRI}${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1).replace(/\.0$/, "")} ${u[i]}${PDI}`;
 }
 const D = (o) => new Intl.DateTimeFormat(en ? "en-GB" : "he-IL", o);
 const f1 = D({ day: "numeric", month: "short", year: "numeric" }), f2 = D({ hour: "2-digit", minute: "2-digit" }), f3 = D({ day: "numeric", month: "short" }), f4 = D({ weekday: "long" });

@@ -18,12 +18,28 @@ pub enum Job {
 const SKIP_DIRS: &[&str] = &[
     "node_modules", ".git", ".svn", ".hg", "__pycache__", ".venv", "venv", ".cache", ".gradle", ".idea", ".vs", "target", "bower_components", ".next", ".nuget",
     "$recycle.bin", "system volume information", "windows", "program files", "program files (x86)", "programdata", "appdata", "$windows.~bt", "$windows.~ws", "windows.old", "recovery", "perflogs", "msocache",
-    ".sadrana-vault",
+    ".sadrana-vault", ".trash", ".trashes", ".spotlight-v100", ".fseventsd", ".documentrevisions-v100", ".temporaryitems", "lost+found", ".thumbnails",
 ];
+/// תיקיות מערכת שמזוהות לפי המיקום המלא.
+#[cfg(target_os = "macos")]
+const SKIP_PATHS: &[&str] = &["/System", "/Library", "/Applications", "/private", "/usr", "/bin", "/sbin", "/dev", "/cores", "/opt", "/Volumes"];
+#[cfg(target_os = "linux")]
+const SKIP_PATHS: &[&str] = &["/proc", "/sys", "/dev", "/run", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/etc", "/var", "/snap", "/tmp", "/opt"];
+#[cfg(target_os = "android")]
+const SKIP_PATHS: &[&str] = &["/system", "/vendor", "/product", "/apex", "/data", "/proc", "/sys", "/dev"];
+#[cfg(not(windows))]
+fn skip_path(path: &str) -> bool {
+    // תיקייה שנבחרה במפורש, כמו כונן תחת run או Volumes, אינה נחסמת בגלל התיקייה שמעליה
+    SKIP_PATHS.contains(&path) || dirs::home_dir().is_some_and(|h| ["Library", ".config", ".local", ".var", ".npm", ".cargo", ".rustup", ".mozilla", ".ssh", ".gnupg"].iter().any(|x| path == format!("{}/{x}", h.display()))) || cfg!(target_os = "android") && path.ends_with("/Android") && path.matches('/').count() <= 4
+}
+#[cfg(windows)]
+fn skip_path(_: &str) -> bool {
+    false
+}
 
 pub fn skip_dir(app: &App, path: &str, name: &str) -> bool {
     let n = name.to_lowercase();
-    SKIP_DIRS.contains(&n.as_str()) || is_within(path, &app.data.to_string_lossy()) || app.setting_list("exclude").iter().any(|e| is_within(path, e))
+    SKIP_DIRS.contains(&n.as_str()) || skip_path(path) || is_within(path, &app.data.to_string_lossy()) || app.setting_list("exclude").iter().any(|e| is_within(path, e))
 }
 
 /// האם נתיב נמצא כולו מחוץ לתיקיות המוחרגות.

@@ -36,7 +36,7 @@ export function useIdleLock() {
     if (!on1) return;
     let t;
     const f = () => { clearTimeout(t); t = setTimeout(() => api("lock_now").catch(() => {}), m * 60000); };
-    const E = ["mousemove", "keydown", "wheel", "mousedown"];
+    const E = ["mousemove", "keydown", "wheel", "mousedown", "touchstart"];
     E.forEach((e) => addEventListener(e, f, { passive: true })); f();
     return () => { clearTimeout(t); E.forEach((e) => removeEventListener(e, f)); };
   }, [on1, m]);
@@ -49,11 +49,11 @@ export const updateDialog = () => dialog(({ close }) => {
   useEffect(() => on("progress", (d) => d.name === "update" && setP(d)), []);
   const go1 = async (silent) => {
     setBusy(true);
-    try { file.current ||= (await job("update_get", {}, "update")).path; await api("update_install", { path: file.current, silent }); toast(silent ? "ההתקנה התחילה. סדרנא תיסגר ותיפתח מחדש" : "אשף ההתקנה נפתח", "info"); } catch (e) { fail(e); }
+    try { file.current ||= (await job("update_get", {}, "update")).path; await api("update_install", { path: file.current, silent }); toast(store.boot.os === "android" ? "ההתקנה התחילה. ייתכן שהמכשיר יבקש אישור" : silent ? "ההתקנה התחילה. סדרנא תיסגר ותיפתח מחדש" : "קובץ ההתקנה נפתח", "info"); } catch (e) { fail(e); }
     setBusy(false);
   };
   return (
-    <Modal title={`סדרנא ${u.version} זמינה`} sub={<>מותקנת כעת גרסה {store.boot.version}. ההורדה: {size(u.size)}</>} wide="mid" close={() => close()} foot={<><Btn kind="pri" icon="download-simple" busy={busy} onClick={() => go1(true)}>עדכון עכשיו</Btn><Btn disabled={busy} onClick={() => go1(false)}>הורדה ופתיחת אשף ההתקנה</Btn><Btn kind="ghost" onClick={() => close()}>לא עכשיו</Btn></>}>
+    <Modal title={`סדרנא ${u.version} זמינה`} sub={<>מותקנת כעת גרסה {store.boot.version}. ההורדה: {size(u.size)}</>} wide="mid" close={() => close()} foot={<><Btn kind="pri" icon="download-simple" busy={busy} onClick={() => go1(true)}>עדכון עכשיו</Btn>{store.boot.os !== "android" && <Btn disabled={busy} onClick={() => go1(false)}>{store.boot.os === "windows" ? "הורדה ופתיחת אשף ההתקנה" : "הורדה ופתיחת קובץ ההתקנה"}</Btn>}<Btn kind="ghost" onClick={() => close()}>לא עכשיו</Btn></>}>
       {u.notes ? <Md t={u.notes} /> : <p>גרסה חדשה מוכנה להתקנה.</p>}
       {busy && <div class="stat"><span><I n="circle-notch" c="spin" s={16} />{p ? <>מוריד: {size(p.done)} מתוך {size(p.total)}</> : "מתחיל בהורדה"}</span><div class="bar"><i style={{ width: `${p ? (p.done / Math.max(p.total, 1)) * 100 : 0}%` }} /></div></div>}
       <p class="muted">הקובץ יורד מעמוד המהדורות הרשמי ב-GitHub ונבדק לפני ההפעלה. ההגדרות והנתונים נשמרים.</p>
@@ -146,13 +146,13 @@ export function Tour() {
   const s = useStore();
   const [i, setI] = useState(0), [r, setR] = useState(null);
   const t = TOUR[i];
-  useEffect(() => { if (!s.tour) return; go(t[0]); const f = () => setR(document.querySelector(`nav a[href="#/${t[0]}"].nv`)?.getBoundingClientRect()); f(); const h = setTimeout(f, 80); addEventListener("resize", f); return () => { clearTimeout(h); removeEventListener("resize", f); }; }, [i, s.tour]);
+  useEffect(() => { if (!s.tour) return; go(t[0]); const f = () => { const e = document.querySelector(`nav a[href="#/${t[0]}"].nv`); setR((e?.offsetParent ? e : document.querySelector("nav .more"))?.getBoundingClientRect()); }; f(); const h = setTimeout(f, 80); addEventListener("resize", f); return () => { clearTimeout(h); removeEventListener("resize", f); }; }, [i, s.tour]);
   if (!s.tour || !r) return null;
   const end = () => { store.tour = false; setI(0); touch(); go("home"); api("setting", { key: "tour_done", value: true }).catch(() => {}); };
   const rtl = document.documentElement.dir === "rtl";
   return (
     <div class="tour"><i style={{ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 }} />
-      <div class="tbox" role="dialog" aria-label={t[1]} style={{ top: Math.min(r.top, innerHeight - 250), ...(rtl ? { right: innerWidth - r.left + 18 } : { left: r.right + 18 }) }}>
+      <div class="tbox" role="dialog" aria-label={t[1]} style={innerWidth <= 640 ? { bottom: innerHeight - r.top + 16, left: 12, right: 12, width: "auto" } : { top: Math.min(r.top, innerHeight - 250), ...(rtl ? { right: innerWidth - r.left + 18 } : { left: r.right + 18 }) }}>
         <small class="muted">{i + 1} מתוך {TOUR.length}</small><h3>{t[1]}</h3><p>{t[2]}</p>
         <div class="row"><Btn kind="pri" key={i} autofocus onClick={() => (i === TOUR.length - 1 ? end() : setI(i + 1))}>{i === TOUR.length - 1 ? "סיום" : "הבא"}</Btn>{i > 0 && <Btn onClick={() => setI(i - 1)}>הקודם</Btn>}<Btn kind="ghost" onClick={end}>דילוג</Btn></div>
       </div></div>
@@ -217,9 +217,20 @@ async function wav(blob) {
 export function Voice({ put }) {
   const [st, set] = useState(""), rec = useRef(), [sec, setSec] = useState(0);
   useEffect(() => () => rec.current?.stream.getTracks().forEach((t) => t.stop()), []);
-  useEffect(() => { if (st !== "on") return; setSec(0); const t = setInterval(() => setSec((x) => { if (x >= 119) rec.current?.stop(); return x + 1; }), 1000); return () => clearInterval(t); }, [st]);
+  useEffect(() => { if (st !== "on") return; setSec(0); const t = setInterval(() => setSec((x) => { if (x >= 119) setTimeout(() => rec.current?.stop()); return x + 1; }), 1000); return () => clearInterval(t); }, [st]);
   const start = async () => {
     let m;
+    if (store.boot.features.record) {
+      // במערכות האלה ההקלטה מתבצעת במעטפת
+      try { await api("record", { op: "start" }); } catch (e) { return fail(e); }
+      const drop = () => api("record", { op: "cancel" }).catch(() => {});
+      rec.current = { stream: { getTracks: () => [{ stop: drop }] }, stop: async () => {
+        rec.current = null; set("wait");
+        try { const t = (await api("record", { op: "stop" })).text; if (t) put(t); else toast("לא נשמע דיבור בהקלטה", "info"); } catch (e) { fail(e); }
+        set("");
+      } };
+      return set("on");
+    }
     try { m = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast("אין גישה למיקרופון. בדקו שהוא מחובר, ושב-Windows מותר לתוכנות להשתמש בו", "bad"); }
     const r = new MediaRecorder(m), c = [];
     r.ondataavailable = (e) => c.push(e.data);

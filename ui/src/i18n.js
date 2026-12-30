@@ -35,9 +35,31 @@ export function tr(s) {
   }
   return v;
 }
-if (en) {
-  document.title = "Sadrana";
-  const kids = (c) => (typeof c === "string" ? tr(c) : Array.isArray(c) ? c.map(kids) : c);
+/* התאמת הניסוח למערכת: "Windows" ו"מחשב" נכתבים בקוד, ומוחלפים בשם המערכת והמכשיר */
+let sys = { os: "windows", name: "Windows", local: false };
+const done = new Map();
+export function setSystem(x) {
+  if (x.os === sys.os && x.local === sys.local) return;
+  sys = x; done.clear();
+}
+export function fit(s) {
+  const phone = sys.os === "android", ai = sys.local && !location.hash.startsWith("#/settings");
+  if (typeof s !== "string" || (sys.os === "windows" && !ai)) return s;
+  const k = ai ? "l" + s : s;
+  let v = done.get(k);
+  if (v == null) {
+    v = sys.os === "windows" ? s : s.replace(/Windows(?! 1[01])/g, sys.name);
+    if (phone) v = v.replace(/(^|[^\u05d0-\u05ea])([ובלהמכש]{0,3})מחשב(?![\u05d0-\u05ea])/g, "$1$2מכשיר").replace(/\bcomputer\b/g, "device").replace(/\bComputer\b/g, "Device");
+    if (ai && !/לעבור ל-Gemini|דרך Gemini|switch to Gemini|via Gemini/.test(v)) v = en ? v.replace(/Gemini/g, "the local model") : v.replace(/([לבמ])-Gemini/g, (_, c) => ({ ל: "למודל המקומי", ב: "במודל המקומי", מ: "מהמודל המקומי" })[c]).replace(/Gemini/g, "המודל המקומי");
+    if (done.size > 5000) done.clear();
+    done.set(k, v);
+  }
+  return v;
+}
+if (en) document.title = "Sadrana";
+{
+  const say = (s) => fit(tr(s));
+  const kids = (c) => (typeof c === "string" ? say(c) : Array.isArray(c) ? c.map(kids) : c);
   const old = options.vnode;
   const cap = (o, n) => (typeof n === "string" && n !== o ? n.replace(/^[a-z]/, (c) => c.toUpperCase()) : n);
   // כותרות וכפתורים מתחילים באות גדולה
@@ -46,12 +68,12 @@ if (en) {
     const p = v.props;
     if (v.type === Fragment && p) p.children = kids(p.children);
     if (typeof v.type === "string" && p) {
-      for (const k of ["title", "aria-label", "placeholder", "alt"]) if (p[k]) p[k] = tr(p[k]);
+      for (const k of ["title", "aria-label", "placeholder", "alt"]) if (p[k]) p[k] = say(p[k]);
       // תוכן של המשתמש (שמות קבצים, הודעות) מסומן ב-dir=auto ואינו מתורגם
       if (p.children != null && p.dir !== "auto" && !["bdi", "code", "textarea", "pre"].includes(v.type)) {
         const o = p.children;
         p.children = kids(o);
-        if (/^(h[1-3]|button|a|option|th|label)$/.test(v.type) || p.class === "nt") p.children = big(o, p.children);
+        if (en && /^(h[1-3]|button|a|option|th|label)$/.test(v.type) || p.class === "nt") p.children = big(o, p.children);
       }
     }
     old?.(v);

@@ -1,12 +1,12 @@
 import { useState } from "preact/hooks";
-import { ago, api, fail, go, num, nFiles, reboot, run, size, store, toast, useStore } from "../lib.js";
-import { Btn, confirm, Field, FolderList, Head, I, Path, pickFolder, Pill, reveal, Select, Switch, Tabs } from "../ui.jsx";
+import { ago, api, copyText, fail, go, nFiles, num, reboot, run, size, store, toast, useStore } from "../lib.js";
+import { Btn, confirm, Field, FolderList, Head, I, Path, pickFile, pickFolder, Pill, reveal, Select, Switch, Tabs } from "../ui.jsx";
 import { job } from "../lib.js";
 import { lockDialog, startTour, updateDialog } from "../shell.jsx";
 
 const set = (key, value, t) => run("setting", { key, value }, t).then(reboot);
 const KEY_URL = "https://aistudio.google.com/apikey";
-const copy = (t) => navigator.clipboard.writeText(t).then(() => toast("הכתובת הועתקה. הדביקו אותה בשורת הכתובת של הדפדפן"), () => toast("לא ניתן להעתיק. סמנו את הכתובת והעתיקו עם Ctrl+C", "bad"));
+const copy = (t) => copyText(t).then(() => toast("הכתובת הועתקה. הדביקו אותה בשורת הכתובת של הדפדפן"), () => toast("לא ניתן להעתיק. סמנו את הכתובת והעתיקו עם Ctrl+C", "bad"));
 function KeyGuide({ open }) {
   return (
     <details class="keyguide" open={open}><summary>איך מקבלים מפתח? זה חינם ולוקח כדקה</summary>
@@ -28,7 +28,7 @@ export function KeyBox({ done }) {
   const del = async () => { if (await confirm("ניתוק מ-Gemini", "המפתח יימחק מהמחשב. חיפוש, פעולות ואוטומציות מקומיות ימשיכו לפעול.", "ניתוק", true)) { await run("set_key", { key: "" }, "המפתח הוסר"); reboot(); } };
   return (
     <form class="keybox" onSubmit={(e) => { e.preventDefault(); if (k.trim()) save(); }}>
-      {s.boot.has_key && <p class="row t-good"><I n="check-circle" /><span class="grow">מפתח שמור במחשב, מוצפן לחשבון Windows שלכם</span><Btn icon="plugs" kind="ghost" onClick={del}>ניתוק</Btn></p>}
+      {s.boot.has_key && <p class="row t-good"><I n="check-circle" /><span class="grow">מפתח שמור במחשב, מוצפן לחשבון המשתמש שלכם</span><Btn icon="plugs" kind="ghost" onClick={del}>ניתוק</Btn></p>}
       <Field label={s.boot.has_key ? "החלפת מפתח" : "מפתח API"}><div class="folderin"><input dir="ltr" type={show ? "text" : "password"} autocomplete="off" spellcheck={false} value={k} onInput={(e) => setK(e.currentTarget.value)} /><Btn icon={show ? "eye-slash" : "eye"} title={show ? "הסתרה" : "הצגה"} onClick={() => setShow(!show)} /><Btn kind="pri" disabled={!k.trim()} onClick={save}>בדיקה ושמירה</Btn></div></Field>
       {err && <p class="t-bad row"><I n="warning-circle" />{err}</p>}
       <KeyGuide open={!s.boot.has_key} />
@@ -57,9 +57,9 @@ function Limits() {
   return <section class="block"><h2>מגבלת שימוש</h2><p class="muted">כשהשימוש מגיע ל-80% תוצג התראה, ובהגעה למגבלה הפניות ל-Gemini נעצרות עד היום או החודש הבא. הספירה היא של סדרנא בלבד.</p><R k="limit_day" t="טוקנים ליום" n={u.day} /><R k="limit_month" t="טוקנים לחודש" n={u.month} /></section>;
 }
 function Media() {
-  const s = useStore(), x = s.boot.settings;
+  const s = useStore(), x = s.boot.settings, f = s.boot.features;
   return <section class="block"><h2>טקסט מתמונות ומהקלטות</h2><p class="muted">קריאת טקסט ותמלול זמינים בתפריט של כל קובץ. כאן אפשר להפעיל אותם גם אוטומטית, כדי שהחיפוש ימצא את הקבצים לפי תוכנם.</p>
-    <Row t="שיטת זיהוי הטקסט" d="הזיהוי של Windows מתבצע כולו במחשב, אך אינו תומך בעברית"><Select value={x.ocr_engine === "local" ? "local" : "gemini"} set={(v) => set("ocr_engine", v)} options={[["gemini", "Gemini"], ...(s.boot.ocr_local ? [["local", "Windows, במחשב בלבד"]] : [])]} /></Row>
+    <Row t="שיטת זיהוי הטקסט" d={f.ocr_missing ? "לזיהוי במחשב התקינו את החבילות tesseract-ocr ו-tesseract-ocr-heb, והפעילו את סדרנא מחדש" : f.ocr_he || s.boot.os === "android" ? "הזיהוי במחשב תומך בעברית ובאנגלית ואינו שולח דבר" : "הזיהוי של Windows מתבצע כולו במחשב, אך אינו תומך בעברית"}><Select value={x.ocr_engine === "local" ? "local" : "gemini"} set={(v) => set("ocr_engine", v)} options={[["gemini", "Gemini"], ...(s.boot.ocr_local ? [["local", s.boot.os === "android" || f.ocr_he ? "במחשב בלבד" : "Windows, במחשב בלבד"]] : [])]} /></Row>
     <Row t="זיהוי טקסט אוטומטי בתמונות ובסריקות" d={x.ocr_engine === "local" ? "ברקע, במחשב בלבד" : "ברקע. התמונות והסריקות נשלחות ל-Gemini, למעט קבצים פרטיים"}><Switch on={x.ocr_auto === true} label="זיהוי טקסט אוטומטי" set={(v) => set("ocr_auto", v)} /></Row>
     <Row t="תמלול אוטומטי של הקלטות" d="ברקע. ההקלטות נשלחות ל-Gemini, למעט קבצים פרטיים"><Switch on={x.transcribe_auto === true} label="תמלול אוטומטי" set={(v) => set("transcribe_auto", v)} /></Row>
     <Row t="כפתור הכתבה בשיחה" d="ההקלטה נשלחת ל-Gemini רק אחרי לחיצה על המיקרופון"><Switch on={x.voice !== false} label="כפתור הכתבה" set={(v) => set("voice", v)} /></Row></section>;
@@ -74,10 +74,23 @@ function Look() {
     <section class="block"><h2>שפת הממשק</h2><Opts k="lang" v={x.lang} def="he" label="שפת הממשק" items={[["he", "עברית"], ["en", "English"]]} /></section></>;
 }
 const KEYS = ["ctrl", "alt", "shift", "win"];
+const shell = (name, t) => run("shell", { name }, t);
+/* באנדרואיד אין קיצורי מקשים: אריח בהגדרות המהירות, וכפתור בהתראה הקבועה */
+function Tile() {
+  const v = !!useStore().boot.settings.hotkey;
+  return <><Row t="אריח חיפוש מהיר" d="נפתח מכל מסך בגלילה מלמעלה. אפשר גם בלחיצה ארוכה על סמל סדרנא"><Btn icon="squares-four" onClick={() => shell("tile")}>הוספת האריח</Btn></Row>
+    <Row t="חיפוש מהיר מההתראה הקבועה"><Switch on={v} label="חיפוש מהיר מההתראה" set={(on) => set("hotkey", on ? "notice" : "")} /></Row></>;
+}
+const PERMS = [["files", "גישה לקבצים", "נדרשת כדי לסרוק, לחפש ולסדר. הקבצים נשארים במחשב", "folders"], ["notify", "התראות", "תוצאות אוטומציה, תזכורות והצעות שממתינות לאישור", "bell"], ["battery", "פעילות ברקע ללא הגבלה", "כדי שאוטומציות יפעלו גם כשהמסך כבוי", "battery-charging"], ["mic", "מיקרופון", "להכתבה בשיחה בלבד", "microphone"]];
+export function Perms({ only }) {
+  const p = useStore().boot.features.perms;
+  if (!p) return null;
+  return PERMS.filter(([k]) => !only || only.includes(k)).map(([k, t, d, ic]) => <div class="set" key={k}><I n={ic} s={24} c="muted" /><div class="grow"><b>{t}</b><p>{d}</p></div>{p[k] ? <Pill tone="good" icon="check-circle">מאושר</Pill> : <Btn kind={k === "files" ? "pri" : ""} onClick={() => shell(k)}>אישור</Btn>}</div>);
+}
 function Hotkey() {
   const v = useStore().boot.settings.hotkey || "";
   const [rec, setRec] = useState(false);
-  const show = (k) => k.split("+").map((x) => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", win: "Win", space: "Space" }[x] || x.toUpperCase())).join(" + ");
+  const show = (k) => k.split("+").map((x) => ({ ctrl: "Ctrl", alt: store.boot.os === "mac" ? "Option" : "Alt", shift: "Shift", win: { mac: "Cmd", linux: "Super" }[store.boot.os] || "Win", space: "Space" }[x] || x.toUpperCase())).join(" + ");
   const key = (e) => {
     if (!rec) return;
     e.preventDefault(); e.stopPropagation();
@@ -96,7 +109,39 @@ function Update() {
     <Row t={u.available ? <>גרסה {u.available.version} זמינה</> : <>מותקנת גרסה {s.boot.version}</>} d={u.checked ? <>בדיקה אחרונה: {ago(u.checked)}</> : "עוד לא נבדק"}>{u.available ? <Btn kind="pri" icon="download-simple" onClick={updateDialog}>פרטים ועדכון</Btn> : <Btn icon="arrow-clockwise" onClick={check}>בדיקה עכשיו</Btn>}</Row>
     <Row t="בדיקת עדכונים אוטומטית" d="פעם ביום, מול עמוד המהדורות ב-GitHub. לא נשלח מידע עליכם, ודבר לא מותקן בלי אישורכם"><Switch on={s.boot.settings.update_check !== false} label="בדיקת עדכונים" set={(v) => set("update_check", v)} /></Row></section>;
 }
-function Ai() { const s = useStore(); return <><section class="block"><h2>חיבור ל-Gemini</h2><KeyBox /></section>{s.boot.has_key && <><section class="block"><Models /></section><Limits /><Media /></>}</>; }
+const HF = "https://huggingface.co/models?library=gguf&sort=trending";
+const FIT = { good: ["מתאים לזיכרון", "good", "check-circle"], stream: ["גדול מהזיכרון, יוזרם מהדיסק", "info", "hard-drives"], tight: ["כמעט ממלא את הזיכרון", "warn", "warning"], big: ["גדול מדי לזיכרון", "bad", "warning-circle"] };
+export function LocalModel() {
+  const s = useStore(), l = s.boot.local, m = l.model, x = s.boot.settings;
+  const [r, setR] = useState(null), [busy, setBusy] = useState(false);
+  const pick = async () => { const p = await pickFile("gguf", "בחירת קובץ מודל", "downloads"); if (p) { setR(null); const v = await run("local_choose", { path: p }, "המודל נבחר"); if (v) { await reboot(); if (!v.on && v.model.fit !== "big") await set("ai_source", "local"); } } };
+  const test = () => { setBusy(true); setR(null); return job("local_test").then(setR, fail).finally(() => { setBusy(false); reboot(); }); };
+  const del = async () => { if (await confirm("הסרת הבחירה", "סדרנא תפסיק להשתמש במודל. הקובץ עצמו לא יימחק.", "הסרה")) { await run("local_choose", { path: "" }); setR(null); reboot(); } };
+  if (!l.engine) return <p class="muted">רכיב המודלים המקומי אינו זמין במעבד של המחשב הזה.</p>;
+  return <>
+    <p class="muted">המודל רץ כולו במחשב: אין צורך במפתח או באינטרנט, ודבר אינו נשלח החוצה. האיכות והמהירות תלויות במודל ובעוצמת המחשב.</p>
+    {m ? <><div class="lrow tall"><I n="cpu" s={26} /><div class="grow"><b dir="auto">{m.name}</b><Path p={m.path} /><small class="muted">{size(m.size)}{m.vision ? ", מבין תמונות" : ", טקסט בלבד"}{m.audio ? ", מבין הקלטות" : ""}{m.experts > 0 ? ", תערובת מומחים" : ""}</small></div>{!m.exists ? <Pill tone="bad" icon="warning-circle">הקובץ חסר</Pill> : <Pill tone={FIT[m.fit][1]} icon={FIT[m.fit][2]}>{FIT[m.fit][0]}</Pill>}</div>
+      {l.error && l.state === "error" && <p class="t-bad row"><I n="warning-circle" />{l.error}</p>}
+      <div class="row wrap"><Btn icon="pulse" busy={busy} onClick={test}>בדיקת המודל</Btn><Btn icon="folder-open" onClick={pick}>בחירת מודל אחר</Btn>{l.state === "ready" && <Btn icon="stop" onClick={() => run("local_stop", {}, "הזיכרון שוחרר").then(reboot)}>שחרור מהזיכרון</Btn>}<Btn kind="ghost" icon="x" onClick={del}>הסרה</Btn></div>
+      {busy && <p class="muted">טוען את המודל לזיכרון. בפעם הראשונה זה עשוי להימשך כמה דקות.</p>}
+      {r && <div class="note good"><I n="check-circle" /><span><b>המודל עובד.</b> קצב כתיבה: {num(r.rate)} טוקנים לשנייה, זמן טעינה: {num(Math.round(r.load_ms / 1000))} שניות.<br /><bdi>{r.text}</bdi></span></div>}
+      <Row t="חלון ההקשר" d="כמה טקסט המודל זוכר בבת אחת. חלון גדול דורש יותר זיכרון"><Select value={String(x.local_ctx || "")} aria-label="חלון ההקשר" set={(v) => set("local_ctx", +v || null)} options={[["", `אוטומטי (${num(l.context)})`], ...[4096, 8192, 16384, 32768, 65536].filter((n) => n <= Math.max(m.ctx, 4096)).map((n) => [String(n), `${num(n)} טוקנים`])]} /></Row>
+      <Row t="שחרור הזיכרון" d="המודל נטען מחדש בבקשה הבאה"><Select value={String(x.local_unload || "")} aria-label="שחרור הזיכרון" set={(v) => set("local_unload", +v || null)} options={[["", "אוטומטי"], ["5", "אחרי 5 דקות ללא שימוש"], ["30", "אחרי חצי שעה"], ["240", "אחרי 4 שעות"]]} /></Row></>
+      : <div class="row"><Btn kind="pri" icon="folder-open" onClick={pick}>בחירת קובץ מודל מהמחשב</Btn></div>}
+    <details class="keyguide"><summary>איזה קובץ צריך ואיפה מוצאים אותו?</summary><ol>
+      <li>מורידים קובץ מודל בסיומת <bdi>gguf</bdi>, למשל מהאתר Hugging Face. מומלץ מודל שיחה שתומך בעברית ובהפעלת כלים.</li>
+      <li>הזיכרון במחשב הזה: {size(l.memory)}. מודל עד {size(l.memory * 0.6)} ירוץ בנוחות. מודל מסוג תערובת מומחים יכול להיות גדול יותר, וחלקיו יוזרמו מהדיסק.</li>
+      <li>כדי שהמודל יבין גם תמונות, מניחים לידו באותה תיקייה את קובץ הראייה שלו, ששמו מתחיל ב-<bdi>mmproj</bdi>.</li>
+      <li>לוחצים על "בחירת קובץ מודל מהמחשב" ובוחרים את הקובץ.</li></ol>
+      <div class="row wrap"><Btn icon="arrow-square-out" onClick={() => run("url", { url: HF })}>חיפוש מודלים</Btn></div>
+      <p class="muted">המנוע מבוסס על הפרויקט Spark Edge ועל llama.cpp. רכיב ההזרמה מהדיסק מורשה לשימוש לא מסחרי בלבד.</p></details></>;
+}
+function Source() {
+  const s = useStore(), on = s.boot.local.on;
+  const O = ({ local, t, d, ic, off }) => <button type="button" aria-pressed={on === local} disabled={off} onClick={() => set("ai_source", local ? "local" : "gemini", local ? "סדרנא תשתמש במודל המקומי" : "סדרנא תשתמש ב-Gemini")}><I n={ic} s={24} /><span><b>{t}</b><small>{d}</small></span></button>;
+  return <section class="block"><h2>מי עונה לבקשות?</h2><div class="opts" role="group" aria-label="מקור הבינה המלאכותית"><O local={false} t="Gemini" d="בענן, חזק ומהיר" ic="cloud" /><O local={true} t="מודל מקומי" d={s.boot.local.model ? "במחשב בלבד, גם ללא אינטרנט" : "יש לבחור קודם קובץ מודל"} ic="cpu" off={!s.boot.local.model} /></div></section>;
+}
+function Ai() { const s = useStore(), l = s.boot.local.on; return <><Source /><section class="block"><h2>מודל מקומי</h2><LocalModel /></section><section class="block"><h2>חיבור ל-Gemini</h2><KeyBox /></section>{s.boot.has_key && !l && <><section class="block"><Models /></section><Limits /></>}{(s.boot.has_key || l) && <Media />}</>; }
 export function Roots() {
   const s = useStore();
   const add = () => pickFolder("", "איזו תיקייה להוסיף?").then((p) => p && run("root_add", { path: p }, "הסריקה התחילה").then(reboot));
@@ -110,28 +155,29 @@ function Index() {
 }
 function Privacy() {
   const s = useStore(), x = s.boot.settings;
-  return <><section class="block"><h2>מה נשלח ל-Gemini</h2>
+  return <>{s.boot.local.on && <div class="note good"><I n="shield-check" /><span>פעיל מודל מקומי. שום מידע אינו נשלח מהמחשב לצורך מענה לבקשות.</span></div>}<section class="block"><h2>מה נשלח ל-Gemini</h2>
     <p>הקבצים נשארים במחשב. בעת בקשה נשלחים רק שמות, נתיבים וקטעי טקסט שדרושים לתשובה, ורישום מלא נמצא ב<a href="#/reports?tab=ai">דוח השימוש</a>. במפתח חינמי Google רשאית להשתמש במידע לשיפור שירותיה; במפתח עם חיוב פעיל, לפי תנאי השירות שלה, לא.</p>
     <Row t="שימוש בתוכן קבצים" d="כשכבוי, נשלחים שמות ופרטי קובץ בלבד"><Switch on={x.ai_content !== false} label="שימוש בתוכן קבצים" set={(v) => set("ai_content", v)} /></Row>
-    <Row t="חיפוש לפי משמעות" d="שולח קטעים מהמסמכים ל-Gemini כדי למצוא גם ניסוחים אחרים. כבוי כברירת מחדל"><Switch on={x.semantic_cloud === true} label="חיפוש לפי משמעות" disabled={!s.boot.has_key} set={(v) => set("semantic_cloud", v)} /></Row></section>
+    <Row t="חיפוש לפי משמעות" d="שולח קטעים מהמסמכים ל-Gemini כדי למצוא גם ניסוחים אחרים. כבוי כברירת מחדל"><Switch on={x.semantic_cloud === true} label="חיפוש לפי משמעות" disabled={!s.boot.has_key || s.boot.local.on} set={(v) => set("semantic_cloud", v)} /></Row></section>
     <section class="block"><h2>תיקיות פרטיות</h2><p class="muted">קבצים בתיקיות האלה לעולם אינם נשלחים ל-AI, גם לא שמותיהם. חיפוש וניהול מקומי ימשיכו לפעול.</p><FolderList value={x.ai_private || []} set={(v) => set("ai_private", v)} /></section>
     <section class="block"><h2>מידע רגיש</h2><Row t="איתור מספרי זהות, אשראי וסיסמאות" d="בדיקה במחשב בלבד, עם הצעה לסמן את הקבצים כפרטיים"><Btn onClick={() => go("files", { tab: "sensitive" })}>לבדיקה</Btn></Row></section>
     <section class="block"><h2>נעילת סדרנא</h2><Row t={s.boot.has_lock ? "סדרנא נעולה בסיסמה" : "פתיחה בסיסמה"} d="הסיסמה נדרשת בכל פתיחה של החלון"><Btn icon="lock" onClick={lockDialog}>{s.boot.has_lock ? "שינוי או ביטול" : "קביעת סיסמה"}</Btn></Row>
     {s.boot.has_lock && <Row t="נעילה אוטומטית" d="אחרי זמן ללא פעילות בחלון"><Select value={String(x.lock_idle || "")} aria-label="נעילה אוטומטית" set={(v) => set("lock_idle", +v || null)} options={[["", "כבויה"], ["5", "אחרי 5 דקות"], ["15", "אחרי 15 דקות"], ["60", "אחרי שעה"]]} /></Row>}</section>
-    <section class="block"><h2>הרשאות לשינוי קבצים</h2><ul class="log"><li><I n="shield-check" /><span>כל שינוי שמוצע בשיחה או בכלי מוצג לאישור לפני הביצוע.</span></li><li><I n="lightning" /><span>רק אוטומציה שהגדרתם לה "לבצע מיד" פועלת ללא אישור, וגם היא אינה מסירה קבצים בלי הרשאה נפרדת.</span></li><li><I n="trash" /><span>הסרה מעבירה לסל השחזור. מחיקה לצמיתות מתבצעת רק מהסל, בלחיצה שלכם.</span></li><li><I n="lock" /><span>תיקיות המערכת של Windows ושל התוכנות חסומות לשינוי.</span></li></ul></section></>;
+    <section class="block"><h2>הרשאות לשינוי קבצים</h2><ul class="log"><li><I n="shield-check" /><span>כל שינוי שמוצע בשיחה או בכלי מוצג לאישור לפני הביצוע.</span></li><li><I n="lightning" /><span>רק אוטומציה שהגדרתם לה "לבצע מיד" פועלת ללא אישור, וגם היא אינה מסירה קבצים בלי הרשאה נפרדת.</span></li><li><I n="trash" /><span>הסרה מעבירה לסל השחזור. מחיקה לצמיתות מתבצעת רק מהסל, בלחיצה שלכם.</span></li><li><I n="lock" /><span>תיקיות המערכת ותיקיות התוכנות חסומות לשינוי.</span></li></ul></section></>;
 }
 function General() {
-  const s = useStore(), x = s.boot.settings;
-  return <><section class="block"><h2>הפעלה ורקע</h2>
-    <Row t="הפעלה עם Windows" d="סדרנא תעלה ברקע כדי שאוטומציות יפעלו תמיד"><Switch on={s.boot.autostart} label="הפעלה עם Windows" set={(on) => run("autostart", { on }).then(reboot)} /></Row>
-    <Row t="המשך פעולה ברקע לאחר סגירת החלון" d="האייקון נשאר ליד השעון"><Switch on={x.keep_tray !== false} label="המשך פעולה ברקע" set={(v) => set("keep_tray", v)} /></Row>
+  const s = useStore(), x = s.boot.settings, os = s.boot.os, phone = os === "android", f = s.boot.features;
+  const MENU = { windows: ["סדרנא בתפריט הימני של Windows", "לחיצה ימנית על קובץ או תיקייה. ב-Windows 11 התפריט נמצא תחת הצגת אפשרויות נוספות"], mac: ["סדרנא בתפריט הימני של Finder", "לחיצה ימנית על קובץ או תיקייה, ואז פעולות מהירות או שירותים"], linux: ["סדרנא בתפריט הימני של מנהל הקבצים", "לחיצה ימנית על קובץ או תיקייה. ב-GNOME, ב-Cinnamon וב-MATE הפעולות נמצאות תחת סקריפטים"], android: ["סדרנא בתפריט השיתוף", "בכל אפליקציה, שיתוף של קובץ יציע לשאול עליו, לקרוא ממנו טקסט, לתת לו שם או לסמן אותו כפרטי"] }[os];
+  return <>{f.perms && <section class="block"><h2>הרשאות</h2><Perms /></section>}<section class="block"><h2>הפעלה ורקע</h2>
+    <Row t={phone ? "הפעלה עם הדלקת המכשיר" : "הפעלה עם Windows"} d="סדרנא תעלה ברקע כדי שאוטומציות יפעלו תמיד"><Switch on={s.boot.autostart} label="הפעלה עם Windows" set={(on) => run("autostart", { on }).then(reboot)} /></Row>
+    <Row t="המשך פעולה ברקע לאחר סגירת החלון" d={phone ? "Android דורשת להציג התראה קבועה בזמן פעילות ברקע" : os === "mac" ? "האייקון נשאר בסרגל התפריטים" : "האייקון נשאר ליד השעון"}><Switch on={x.keep_tray !== false} label="המשך פעולה ברקע" set={(v) => set("keep_tray", v)} /></Row>
     <Row t="התראות Windows" d="תוצאות אוטומציה והצעות שממתינות לאישור"><Switch on={x.notifications !== false} label="התראות" set={(v) => set("notifications", v)} /></Row>
-    <Hotkey />
-    <Row t="סדרנא בתפריט הימני של Windows" d="לחיצה ימנית על קובץ או תיקייה. ב-Windows 11 התפריט נמצא תחת הצגת אפשרויות נוספות"><Switch on={x.context_menu === true} label="תפריט ימני" set={(v) => set("context_menu", v)} /></Row>
+    {phone ? <Tile /> : <Hotkey />}
+    <Row t={MENU[0]} d={MENU[1]}><Switch on={x.context_menu === true} label="תפריט ימני" set={(v) => set("context_menu", v)} /></Row>
     <Row t="השהיית כל האוטומציות"><Switch on={x.automations_paused === true} label="השהיית אוטומציות" set={(v) => set("automations_paused", v)} /></Row></section>
-    <Update /><section class="block"><h2>אודות</h2><Row t="סיור היכרות" d="הסבר קצר על כל מסך"><Btn icon="signpost" onClick={startTour}>התחלה</Btn></Row><Row t={<>סדרנא {s.boot.version}</>} d={<>מאגר המידע המקומי: {size(s.boot.db_size)}</>}><Btn icon="folder-open" onClick={() => reveal(s.boot.data)}>תיקיית הנתונים</Btn></Row></section></>;
+    <Update /><section class="block"><h2>אודות</h2><Row t="סיור היכרות" d="הסבר קצר על כל מסך"><Btn icon="signpost" onClick={startTour}>התחלה</Btn></Row><Row t={<>סדרנא {s.boot.version}</>} d={<>מאגר המידע המקומי: {size(s.boot.db_size)}</>}>{!phone && <Btn icon="folder-open" onClick={() => reveal(s.boot.data)}>תיקיית הנתונים</Btn>}</Row>{f.quit && <Row t="יציאה מסדרנא" d="עוצרת גם את האוטומציות ואת הפעילות ברקע"><Btn icon="power" onClick={() => shell("quit")}>יציאה</Btn></Row>}</section></>;
 }
 export default function Settings({ q }) {
   const t = q.tab || "ai";
-  return <div class="page narrow"><Head title="הגדרות" /><Tabs value={t === "update" ? "general" : t} set={(x) => go("settings", { tab: x })} items={[["ai", "Gemini"], ["index", "תיקיות"], ["privacy", "פרטיות ואבטחה"], ["look", "מראה ושפה"], ["general", "כללי ועדכונים"]]} />{t === "index" ? <Index /> : t === "privacy" ? <Privacy /> : t === "look" ? <Look /> : t === "general" || t === "update" ? <General /> : <Ai />}</div>;
+  return <div class="page narrow"><Head title="הגדרות" /><Tabs value={t === "update" ? "general" : t} set={(x) => go("settings", { tab: x })} items={[["ai", "בינה מלאכותית"], ["index", "תיקיות"], ["privacy", "פרטיות ואבטחה"], ["look", "מראה ושפה"], ["general", "כללי ועדכונים"]]} />{t === "index" ? <Index /> : t === "privacy" ? <Privacy /> : t === "look" ? <Look /> : t === "general" || t === "update" ? <General /> : <Ai />}</div>;
 }

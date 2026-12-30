@@ -142,7 +142,8 @@ export const pickFolder = (start = "", title = "בחירת תיקייה") => dia
 });
 
 /** בחירת קובץ קיים, לפי סיומת. */
-export const pickFile = async (ext, title) => {
+export const pickFile = async (ext, title, place) => {
+  if (place) return chooseFile(ext, title, store.boot.places.find((p) => p.place === place)?.path || "");
   const docs = store.boot.places.find((p) => p.place === "documents")?.path || "";
   const saved = docs + sep() + "דוחות סדרנא"; // כאן נשמרים הקבצים שסדרנא מייצאת
   return chooseFile(ext, title, await api("list", { path: saved }).then(() => saved, () => docs));
@@ -155,7 +156,7 @@ const chooseFile = (ext, title, start) => dialog(({ close }) => {
     <Modal title={title} sub={path ? <Path p={path} /> : "בחרו מיקום"} close={() => close(null)} wide="mid">
       <div class="picker">
         {path && <button type="button" onClick={() => set(d?.parent || "")}><I n="arrow-up" />{d?.parent ? "לתיקייה שמעל" : "לכל המיקומים"}</button>}
-        {q.error ? <p class="muted pad">{q.error}</p> : !d ? <Load /> : <>{d.dirs.map((x) => <button type="button" key={x.path} onClick={() => set(x.path)}><I n={path ? "folder-simple" : placeIcon(x)} /><span dir="auto">{x.name}</span></button>)}{files.map((x) => <button type="button" key={x.path} onClick={() => close(x.path)}><I n="file" /><b dir="auto">{x.name}</b></button>)}{path && !files.length && <p class="muted pad">אין כאן קבצים מתאימים</p>}</>}
+        {q.error ? <p class="muted pad">{q.error}</p> : !d ? <Load /> : <>{d.dirs.map((x) => <button type="button" key={x.path} onClick={() => set(x.path)}><I n={path ? "folder-simple" : placeIcon(x)} /><span dir="auto">{x.name}</span></button>)}{files.map((x) => <button type="button" key={x.path} onClick={() => close(x.path)}><I n="file" /><b dir="auto">{x.name}</b>{x.size > 0 && <small class="muted">{size(x.size)}</small>}</button>)}{path && !files.length && <p class="muted pad">אין כאן קבצים מתאימים</p>}</>}
       </div>
     </Modal>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { count, ago, api, fail, go, link, num, nFiles, on, run, size, store, toast, useData, useStore } from "../lib.js";
+import { ago, api, copyText, count, fail, go, link, nFiles, num, on, run, size, store, toast, useData, useStore } from "../lib.js";
 import { Btn, confirm, Empty, FileLine, I, Md, Menu, Path, PlanCard, prompt, RunBody, Pill, undo, dialog, Modal } from "../ui.jsx";
 import { Shelf } from "../charts.jsx";
 import { ATT, Chips, SavedPrompts, Voice } from "../shell.jsx";
@@ -57,7 +57,7 @@ function Msg({ m }) {
       {d.error ? <div class="note bad"><I n="warning-circle" /><span>{m.text}</span></div> : <Md t={m.text} />}
       {d.cards?.map((c, i) => <Card key={i} c={c} />)}
       {d.local && !d.note && <small class="muted">מענה מקומי, ללא Gemini</small>}
-      {!d.error && m.text.length > 80 && <button type="button" class="linkbtn copy" onClick={() => navigator.clipboard.writeText(m.text).then(() => toast("הועתק"), () => toast("ההעתקה נכשלה", "bad"))}><I n="copy" s={14} />העתקה</button>}
+      {!d.error && m.text.length > 80 && <button type="button" class="linkbtn copy" onClick={() => copyText(m.text).then(() => toast("הועתק"), () => toast("ההעתקה נכשלה", "bad"))}><I n="copy" s={14} />העתקה</button>}
     </div>
   );
 }
@@ -98,10 +98,10 @@ export default function Chat({ q }) {
         <div class="msgs">
           {!id ? (
             <div class="hello"><h1>שיחה עם סדרנא</h1><p class="muted">אפשר לבקש כל דבר שקשור לקבצים. כל שינוי יוצג לאישור לפני ביצוע, ואפשר לבטל אותו גם אחר כך.</p>
-              {!s.boot.has_key && <div class="note"><I n="plugs" /><span>ללא חיבור ל-Gemini זמינים חיפוש, כפילויות, ארגון לפי סוג ומצב המחשב. <a href={link("settings", { tab: "ai" })}>חיבור מפתח</a></span></div>}
+              {!s.boot.has_key && !s.boot.local.on && <div class="note"><I n="plugs" /><span>ללא חיבור ל-Gemini זמינים חיפוש, כפילויות, ארגון לפי סוג ומצב המחשב. <a href={link("settings", { tab: "ai" })}>חיבור מפתח או בחירת מודל מקומי</a></span></div>}
               <div class="ideas">{IDEAS.map(([i, h, x]) => <button type="button" key={h} onClick={() => { setT(x); box.current.focus(); }}><I n={i} s={22} /><b>{h}</b><span>{x}</span></button>)}</div></div>
           ) : !c ? null : c.messages.map((m) => <Msg key={m.id} m={m} />)}
-          {busy && <div class="msg"><div class="think"><I n="circle-notch" c="spin" s={18} />{s.stages[id] || "חושב על הבקשה"}</div></div>}
+          {busy && <div class="msg"><div class="think"><I n="circle-notch" c="spin" s={18} />{s.stages[id] || "חושב על הבקשה"}</div>{s.parts[id] && <Md t={s.parts[id]} />}</div>}
           <div ref={end} />
         </div>
         <form class="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>

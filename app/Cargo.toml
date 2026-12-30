@@ -3,15 +3,35 @@ name = "sadrana"
 version.workspace = true
 edition.workspace = true
 
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 sadrana-core = { path = "../core" }
 serde_json = "1"
 tao = "0.34"
-wry = { version = "0.53", default-features = false, features = ["drag-drop", "protocol", "os-webview"] }
 tray-icon = { version = "0.21", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "0.53", default-features = false, features = ["drag-drop", "protocol", "os-webview"] }
 tauri-winrt-notification = "0.7"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_Registry", "Win32_UI_Shell", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }
 windows = { version = "0.61", features = ["Media_Ocr", "Graphics_Imaging", "Storage_Streams", "Globalization", "Foundation", "Foundation_Collections"] }
+
+[target.'cfg(unix)'.dependencies]
+wry = { version = "0.53", default-features = false, features = ["drag-drop", "protocol", "os-webview", "x11", "linux-body"] }
+global-hotkey = "0.7"
+cpal = "0.16"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-vision = "0.3"
+objc2-user-notifications = "0.3"
 
 [build-dependencies]
 winresource = "0.1"

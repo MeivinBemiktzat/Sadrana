@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+// הגרסה נלקחת מ-Cargo.toml שבשורש, כמו בכל שאר המערכות
+def ver = (file('../../Cargo.toml').text =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
+def key = System.getenv('SADRANA_KEYSTORE')
+
+android {
+    namespace 'io.sadrana.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.sadrana.app'
+        minSdk 24
+        targetSdk 35
+        versionCode((ver[1] as int) * 10000 + (ver[2] as int) * 100 + (ver[3] as int))
+        versionName "${ver[1]}.${ver[2]}.${ver[3]}"
+        ndk { abiFilters(*((System.getenv('SADRANA_ABIS') ?: 'arm64-v8a,armeabi-v7a,x86_64').split(','))) }
+    }
+    signingConfigs {
+        if (key) release {
+            storeFile file(key)
+            storePassword System.getenv('SADRANA_KEYSTORE_PASSWORD')
+            keyAlias 'sadrana'
+            keyPassword System.getenv('SADRANA_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro'
+            signingConfig key ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // המנוע המקומי הוא קובץ הפעלה, ולכן הספריות נפרסות לדיסק בזמן ההתקנה
+    packaging { jniLibs { useLegacyPackaging true } }
+    androidResources { noCompress 'traineddata'; localeFilters += ['iw', 'he', 'en'] }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+}

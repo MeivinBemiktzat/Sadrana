@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">סדרנא</string><string name="quick">חיפוש מהיר</string><string name="chat">שיחה עם סדרנא</string>
+    <string name="do_ask">סדרנא: שאלה על הקובץ</string><string name="do_rename">סדרנא: שם לפי התוכן</string><string name="do_read">סדרנא: קריאת טקסט</string><string name="do_tools">סדרנא: כלי PDF והמרה</string><string name="do_private">סדרנא: סימון כפרטי</string>
+    <string name="on">סדרנא פעילה ברקע</string><string name="on_text">האוטומציות והאינדקס פעילים</string><string name="off_text">האוטומציות מושהות</string>
+    <string name="pause">השהיית אוטומציות</string><string name="resume">חידוש אוטומציות</string><string name="quit">יציאה</string>
+    <string name="ch_on">פעילות ברקע</string><string name="ch_msg">תוצאות והתראות</string>
+</resources>

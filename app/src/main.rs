@@ -1,14 +1,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod os;
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod os;
 #[cfg(windows)]
-mod win;
+#[path = "windows.rs"]
+mod os;
+mod shell;
+#[cfg(unix)]
+mod unix;
 
-#[cfg(windows)]
 fn main() {
-    win::main();
-}
-
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("סדרנא מיועדת ל-Windows. לפיתוח בסביבה אחרת השתמשו ב-sadrana-devserver");
+    shell::main();
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="quick" android:enabled="true" android:icon="@drawable/ic_search" android:shortcutShortLabel="@string/quick"><intent android:action="android.intent.action.VIEW" android:targetPackage="io.sadrana.app" android:targetClass="io.sadrana.app.QuickActivity" /></shortcut>
+    <shortcut android:shortcutId="chat" android:enabled="true" android:icon="@drawable/ic_chat" android:shortcutShortLabel="@string/chat"><intent android:action="io.sadrana.app.CHAT" android:targetPackage="io.sadrana.app" android:targetClass="io.sadrana.app.MainActivity" /></shortcut>
+</shortcuts>
