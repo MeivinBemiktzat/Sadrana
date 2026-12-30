@@ -15,7 +15,8 @@ if [ ! -f "$SRC/CMakeLists.txt" ]; then
   GIT_LFS_SKIP_SMUDGE=1 git -C "$SRC" fetch -q --depth 1 "$REPO" "$REV"
   GIT_LFS_SKIP_SMUDGE=1 git -C "$SRC" checkout -q FETCH_HEAD
   # ב-macOS אין הבדל בין VERSION ל-version, והקובץ הזה נטען במקום הכותרת <version> של ספריית התקן
-  rm -f "$SRC/VERSION"
+  mv "$SRC/VERSION" "$SRC/VERSION.txt"
+  sed -i.bak 's#/VERSION"#/VERSION.txt"#' "$SRC/tools/sparkmoe/CMakeLists.txt"
 fi
 A=(-G Ninja -S "$SRC" -B "$W/$T" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
   -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
