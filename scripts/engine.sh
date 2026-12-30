@@ -14,6 +14,8 @@ if [ ! -f "$SRC/CMakeLists.txt" ]; then
   git -C "$SRC" init -q
   GIT_LFS_SKIP_SMUDGE=1 git -C "$SRC" fetch -q --depth 1 "$REPO" "$REV"
   GIT_LFS_SKIP_SMUDGE=1 git -C "$SRC" checkout -q FETCH_HEAD
+  # ב-macOS אין הבדל בין VERSION ל-version, והקובץ הזה נטען במקום הכותרת <version> של ספריית התקן
+  rm -f "$SRC/VERSION"
 fi
 A=(-G Ninja -S "$SRC" -B "$W/$T" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
   -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
@@ -26,7 +28,7 @@ E=
 make() { # שם הקובץ, דגלים
   local n=$1; shift
   cmake "${A[@]}" "$@" >"$W/$T.cmake.log" || { tail -30 "$W/$T.cmake.log"; exit 1; }
-  ninja -C "$W/$T" llama-server | grep -v 'warning\|^\[' | tail -5 || true
+  ninja -C "$W/$T" llama-server >"$W/$T.ninja.log" 2>&1 || { grep -m12 -A3 'error:\|undefined\|Undefined' "$W/$T.ninja.log"; tail -15 "$W/$T.ninja.log"; exit 1; }
   cp "$W/$T/bin/llama-server$E" "$OUT/$n"
 }
 NEW=(-DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON)
