@@ -1,4 +1,4 @@
-// libc++ של אנדרואיד מודדת זמן קבצים ב-__int128, ואין לו הדפסה מובנית
+// libc++ (אנדרואיד ו-macOS) מודדת זמן קבצים ב-__int128, ואין לו הדפסה מובנית
 #pragma once
 #ifdef __cplusplus
 #include <ostream>

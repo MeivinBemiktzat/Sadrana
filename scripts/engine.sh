@@ -21,6 +21,7 @@ fi
 A=(-G Ninja -S "$SRC" -B "$W/$T" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
   -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DSPARKMOE_WEBVIEW2=OFF)
+FIX="-include $R/scripts/int128.h"
 SEC="-ffunction-sections -fdata-sections"
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -48,13 +49,13 @@ windows)
   make llama-server.exe "${NEW[@]}"
   make llama-server-old.exe "${OLD[@]}" ;;
 macos-arm64)
-  A+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=arm64 -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip")
+  A+=("-DCMAKE_CXX_FLAGS=$FIX" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=arm64 -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip")
   make llama-server; strip "$OUT/llama-server" ;;
 macos-x64)
-  A+=(-DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=x86_64 -DGGML_METAL=OFF -DGGML_BLAS=OFF "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip")
+  A+=("-DCMAKE_CXX_FLAGS=$FIX" -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=x86_64 -DGGML_METAL=OFF -DGGML_BLAS=OFF "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip")
   make llama-server "${NEW[@]}"; strip "$OUT/llama-server" ;;
 android-*)
-  FIX="-include $R/scripts/int128.h"; [ $T = android-arm ] && FIX=
+  [ $T = android-arm ] && FIX=
   L="-static-libstdc++ -Wl,--gc-sections -s -Wl,-z,max-page-size=16384"
   A+=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static "-DCMAKE_C_FLAGS=$SEC" "-DCMAKE_CXX_FLAGS=$SEC $FIX" "-DCMAKE_EXE_LINKER_FLAGS=$L" -DLLAMA_SUBPROCESS=OFF)
   # באנדרואיד מותר להפעיל רק קבצים ששמם כשל ספרייה ושהותקנו עם האפליקציה
