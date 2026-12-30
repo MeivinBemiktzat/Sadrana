@@ -30,7 +30,9 @@ adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 15; shot 1-first
 for p in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE POST_NOTIFICATIONS RECORD_AUDIO; do adb shell pm grant $P android.permission.$p 2>/dev/null; done
 [ "$A" -ge 30 ] && adb shell appops set --uid $P MANAGE_EXTERNAL_STORAGE allow
-adb shell input keyevent HOME; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 8; shot 2-folders
+# באנדרואיד 7 כלי הבדיקה אינו מעדכן מיקומים אחרי גלילה. שני הצילומים הראשונים במסך צר, והמשך הבדיקה במסך שהכול נכנס בו
+adb shell input keyevent HOME; sleep 2; [ "$A" -lt 26 ] && { adb shell am force-stop $P; adb shell wm size 400x1000; sleep 3; }
+adb shell am start -W -n $P/.MainActivity; sleep 8; shot 2-folders
 F=0
 tap 'המשך' || F=1; shot 3-key
 tap 'דילוג בינתיים' || F=1; shot 4-last

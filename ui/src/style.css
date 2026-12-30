@@ -195,3 +195,4 @@ body.q{background:var(--card)}.quick{height:100%;display:flex;flex-direction:col
 }
 @media(pointer:coarse){.btn{min-height:42px}.btn.sq{width:42px}.menu button,.picker button,.drop button{min-height:46px}.tabs button{min-height:46px}.addstep .btn{height:32px;width:32px!important;min-height:32px;border-radius:16px}input:not([type=checkbox]),select{min-height:44px}.check input{width:21px;height:21px}.msg .copy,.citem .btn{opacity:1}}
 .tabs::-webkit-scrollbar{display:none}
+.onbox code{max-width:100%;overflow-wrap:anywhere;word-break:break-all}
