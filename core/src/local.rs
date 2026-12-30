@@ -233,7 +233,7 @@ fn spawn(app: &App, m: &Value, ctx: u64, stream: bool) -> R<Engine> {
     getrandom::fill(&mut k).map_err(|_| "אין מקור אקראיות")?;
     let key: String = k.iter().map(|b| format!("{b:02x}")).collect();
     let path = m["path"].as_str().unwrap_or("");
-    let mut a: Vec<String> = ["-m", path, "--host", "127.0.0.1", "--port", &port.to_string(), "--ctx-size", &ctx.to_string(), "--parallel", "1", "--jinja", "--no-webui", "--log-colors", "off", "--cache-reuse", "256"].iter().map(|s| s.to_string()).collect();
+    let mut a: Vec<String> = ["-m", path, "--host", "127.0.0.1", "--port", &port.to_string(), "--ctx-size", &ctx.to_string(), "--parallel", "1", "--jinja", "--no-webui", "--log-colors", "off", "--cache-reuse", "256", "--batch-size", "512"].iter().map(|s| s.to_string()).collect();
     // המעבד אינו נתפס כולו: כך המחשב נשאר זמין, והחישוב מהיר יותר מאשר על כל הליבות הווירטואליות
     let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let n = if n <= 4 { (n - 1).max(1) } else { (n / 2).max(4) };
@@ -490,7 +490,7 @@ pub fn interact(app: &App, body: &Value) -> Result<Value, AiErr> {
         if !sys.is_empty() {
             msgs.insert(0, json!({"role": "system", "content": sys}));
         }
-        let mut b = json!({"messages": msgs, "stream": true, "stream_options": {"include_usage": true}, "temperature": 0.3, "max_tokens": ctx / 4, "cache_prompt": true, "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}});
+        let mut b = json!({"messages": msgs, "stream": true, "stream_options": {"include_usage": true}, "temperature": 0.3, "max_tokens": ctx / 4, "cache_prompt": true, "return_progress": true, "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}});
         if let Some(t) = body["tools"].as_array() {
             b["tools"] = t.iter().map(|t| json!({"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}})).collect();
             b["parallel_tool_calls"] = true.into();
@@ -545,6 +545,9 @@ fn stream(app: &App, conv: Option<i64>, r: ureq::Response, stage: &dyn Fn(&str, 
         if v["usage"].is_object() {
             usage = v["usage"].clone();
         }
+        if let (Some(n), Some(all)) = (v["prompt_progress"]["processed"].as_f64(), v["prompt_progress"]["total"].as_f64().filter(|a| *a > 0.0)) {
+            stage(&format!("קורא את הבקשה, {}%", (n * 100.0 / all).min(100.0) as i64), "");
+        }
         let d = &v["choices"][0]["delta"];
         text.push_str(d["content"].as_str().unwrap_or(""));
         for c in d["tool_calls"].as_array().into_iter().flatten() {
@@ -560,7 +563,7 @@ fn stream(app: &App, conv: Option<i64>, r: ureq::Response, stage: &dyn Fn(&str, 
             calls[i].1.push_str(&s(&c["function"]["name"]));
             calls[i].2.push_str(&s(&c["function"]["arguments"]));
         }
-        if last.elapsed().as_millis() > 350 {
+        if last.elapsed().as_millis() > 350 && (!text.is_empty() || !calls.is_empty()) {
             last = Instant::now();
             stage(if calls.is_empty() { "כותב" } else { "בוחר פעולה" }, &text);
         }

@@ -58,8 +58,9 @@ fn brief(app: &App) -> String {
 
 /// מודל מקומי עם חלון קטן מקבל את כלי הבסיס, ואת הכלים שהבקשה נוגעת בהם. כל הכלים נשארים זמינים לפי הצורך.
 fn pick_tools(steps: &[Value], ctx: u64) -> Value {
-    const BASE: &[&str] = &["search_files", "folder_overview", "read_file", "propose_file_operations", "propose_bulk"];
+    const BASE: &[&str] = &["search_files", "folder_overview", "read_file", "propose_file_operations"];
     const MORE: &[(&[&str], &[&str])] = &[
+        (&["העבר", "להעביר", "העתק", "סדר", "ארגן", "ארגון", "מיין", "מחק", "למחוק", "כווץ", "תייג", "move", "copy", "organi", "sort", "delete", "tag", "zip"], &["propose_bulk"]),
         (&["כפול", "כפילו", "duplic"], &["find_duplicates"]),
         (&["גרס", "version"], &["find_versions"]),
         (&["מיותר", "לנקות", "נקה", "לפנות", "clean", "free up"], &["find_unneeded"]),
@@ -91,8 +92,20 @@ fn pick_tools(steps: &[Value], ctx: u64) -> Value {
     // כלי שכבר הופעל בשיחה נשאר מוכר למודל
     let used: Vec<&str> = steps.iter().filter(|s| s["type"] == "function_call").filter_map(|s| s["name"].as_str()).collect();
     let mut room = ctx as usize * 9 / 10;
-    let all = tools();
-    let mut v: Vec<&Value> = all.as_array().into_iter().flatten().filter(|t| t["name"].as_str().is_some_and(|n| want.contains(&n) || used.contains(&n))).collect();
+    let mut all = tools();
+    let list = all.as_array_mut().unwrap();
+    list.retain(|t| t["name"].as_str().is_some_and(|n| want.contains(&n) || used.contains(&n)));
+    // תיאור השלבים ארוך וחוזר בכמה כלים; למודל מקומי הוא נשלח פעם אחת, בכלי הראשון שצריך אותו
+    let mut first: Option<String> = None;
+    for t in list.iter_mut() {
+        if t["parameters"]["properties"]["steps"].is_object() {
+            match &first {
+                None => first = t["name"].as_str().map(String::from),
+                Some(n) => t["parameters"]["properties"]["steps"] = json!({"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string"}}, "required": ["type"], "additionalProperties": true}, "description": format!("שלבים, באותו מבנה ובאותם סוגים כמו steps של {n}")}),
+            }
+        }
+    }
+    let mut v: Vec<&Value> = list.iter().collect();
     v.sort_by_key(|t| !BASE.contains(&t["name"].as_str().unwrap_or("")));
     v.retain(|t| {
         let n = t.to_string().chars().count();

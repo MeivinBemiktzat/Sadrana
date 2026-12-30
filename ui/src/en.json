@@ -1858,6 +1858,7 @@
 "המודל המקומי אינו קורא קובצי PDF סרוקים. אפשר לזהות את הטקסט שלהם במכשיר, או לעבור ל-Gemini":"The local model does not read scanned PDF files. Their text can be recognized on the device, or switch to Gemini",
 "טוען את המודל המקומי לזיכרון":"Loading the local model into memory",
 "קורא את הבקשה":"Reading the request",
+"קורא את הבקשה, {0}%":"Reading the request, {0}%",
 "הבקשה ארוכה מחלון ההקשר של המודל המקומי. אפשר להגדיל אותו בהגדרות, או לשאול על פחות קבצים":"The request is longer than the local model's context window. Enlarge it in Settings, or ask about fewer files",
 "המודל המקומי לא הצליח להשיב ({0}): {1}":"The local model could not answer ({0}): {1}",
 "המודל המקומי הפסיק להשיב":"The local model stopped responding",
